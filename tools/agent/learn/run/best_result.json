@@ -1,0 +1,14 @@
+{
+  "fitness": 208.03918,
+  "generation": 10,
+  "results": [
+    {
+      "money": 3918,
+      "balance": -106,
+      "inhabitants": 250,
+      "residents": 208,
+      "note": "ok",
+      "seed": 42
+    }
+  ]
+}

@@ -1,0 +1,600 @@
+# Notes for the next agent
+
+(Each agent adds its own section; do not rewrite the others.)
+
+## War (war.py: conquer an island for its gold) - measured on the late savegame, island 5 "Keln" (player 3)
+
+What was measured, all from a fresh `--load` of the save, windowless, never saved:
+
+- **War with one computer does not bring in the others.** 20 game minutes at war with player 3 (no fighting) against
+  20 minutes of peace: players 1 and 2 stayed at "peace signed, trade signed", their mood moved the same as in peace.
+  Player 3 lost its trade treaty (`diplomacy 3 peace cancel` also cancels trade), its mood went from 4 to -56
+  and later -116. Its ships raid ours: 24 -> 22 ships in 14 game minutes (the ones near its islands). Income did not
+  change measurably (balance 465 -> about 0..60 per minute in both runs, money 54.9k -> 55.2k at war vs 51.9k at peace:
+  the downward drift is the save's own, not the war's).
+- **At peace nothing happens to soldiers landed on a foreign island.** 8 units stood 170 s on Keln's beach, untouched.
+  Landing alone starts no war; the first `units-attack`/`diplomacy N peace cancel` does. Stage first, declare after.
+- **Ships do not break a computer's Kontor.** 4 armed ships (8 cannons each) ordered `attack SHIP 5 27 15` after the war
+  declaration sat at the pier 6 tiles away for about 100 s unharmed (the computer reacts late), then were shot to pieces
+  one by one (224 hp per 5 s each = the hit of a cannoneer, from the walled harbour) and all four were sunk by 210 s. The
+  Kontor letter `k` never changed. `attack SHIP ISLAND X Y` on a tile inland (market 13,17) is answered "attacking" and
+  the ship does not move: out of its range. Do not send ships against a walled computer harbour.
+- **A computer city is guarded by a stone tower beside each market, and the tower is what kills.** In the map it is a lone
+  `w` that has no other `w` in 8 tiles and no sea within 2 (Keln: 16,17, beside the market). Units that walk into the
+  7.5-tile circle around it lose 130-160 hp/s together (a 640 hp swordsman in 4 s). 12 units (3+1+1 swordsmen,
+  7 cannoneers, mixed) sent at it from the north beach (landing 18,5 on a 40x40 island, walk 11 tiles) destroyed it at
+  game second 24 (the letter turned `x`), losing 7 of 12; the other 5 died by second 45 to what is left of the
+  garrison (about 85 hp/s), and the AI put a new `w` on the tile 6 s later. Swordsmen run ahead and die first;
+  cannoneers stop about 6-7 tiles from their target and shoot.
+- **Walls**: Keln's coast is ringed by `w` (stone walls). `units-land` ignores them: units appear on the nearest walkable
+  cell within 6 tiles of the ship, inside the wall. A beach pocket cut off by `w` (SW pocket at 5,34) leaves units
+  standing: `units-attack` is answered "ordered" and nobody moves. Check with `units` after 3 s ("on the move").
+- **No Kontor can be founded on an island fully inside a computer's circle**: `kontor-sites SHIP 5` lists 0 sites
+  everywhere (checked NW and S coasts). So there is no foothold and no `threats` view of enemy soldiers before the
+  conquest; the mine can only follow it. `claim` (Kontor + mine) is therefore untested on the real target.
+- **Boarding** (`board SHIP ID...`) is always answered "ordered". A unit boards only when it is within 9 cells
+  (4.5 tiles) of the ship (soldiers.cpp kBoardRange) or when a walkable way leads there; otherwise it stands. The
+  ship's cargo is the only proof (`muster()` checks it). In the save 40 units existed, 12 could be boarded (8 already aboard,
+  4 more standing within 4.5 tiles of the berth). The rest stood boxed in by a fisher's hut, a river or the pier: the
+  pier cells 13,24-26 are reachable only from the water. `units-land` puts units on the pier, `board` takes them back.
+  Plan the castle next to a pier and leave a road to the pier's land end.
+- **Weapons**: `recruit` is accepted without weapons and fills a castle slot (3 slots seen at Essix) that never finishes:
+  the castle takes swords/muskets/cannons from the city's Kontor stock by pack donkey. Essix had none, so 0 of 3 recruits
+  trained in 200 s and further recruits were refused. Recruits cost ~8.8 gold per minute each in the military budget at once.
+- **A ship needs 4.5 tiles**: `ship-move SHIP X Y` toward a land tile answers "is land: sailing to the sea tile nearest to
+  it, A,B" and the ship goes there; the answer's tile is the right way to find a berth next to a beach. Inside a bay
+  or a harbour basin it picks the nearest *reachable* sea, far away (Drisden's south bay: 17 tiles).
+- **Mine mechanics work** (checked with an ore mine on own island 12): `build ore_mine ISLAND auto DX DY` near the
+  deposit (a plain `build ... DX DY` on the deposit tile is refused: "no rock face"), the answer says "built 1 of 1" and
+  lays a road; ore appeared in the Kontor after 150 s and 10 t after 10 minutes. `gold_mine` is in `buildings`
+  (1000 gold, 10 t tools, 20 t wood, 5 t bricks) and works the same on a gold deposit.
+
+### What force would be needed (honest estimate)
+
+Not reached with the save's 40 units, of which only 12 can be carried. The tower alone costs about 3,400 hp (7 units of
+this mix) and is rebuilt in seconds, so it must be taken together with the garrison in one push. The garrison does 85+ hp/s
+on top. Computers keep an army of 1.5 x (x1.25 on difficulty 1) the strongest human army, split over their cities, so
+the defenders grow with ours. My guess: 30-40 units landed in one stack (cannoneers first to the tower, swordsmen behind
+them), i.e. 10-14 three-hold ships, plus a way to bring reinforcements within a minute. Unmeasured.
+
+### Port problems (exact command and answer)
+
+1. `attack 54 5 1 1` (a sea tile) and `attack 54 5 10 20` (free land) answer "attacking: the ship sails there and fires
+   once in range"; `units-attack 5 10 20 99999` answers the generic "refused (unknown units, not yours, or no target
+   there)" for every tile. There is no "no building at that tile" for empty ground, so the port cannot tell whether a
+   tile holds a building. The `map` letters are the only guide (`b` = beach or any other foreign building, `w` = river
+   or wall or tower).
+2. `board 54 57 68` after `units-go` -> "board: ordered", nothing happens, no reason given (see Boarding above).
+3. `events` -> "no new events" and `advance` does not stop while ships (51, 56, 37) are sunk by the shore guns; the loss
+   of a ship with its soldiers is silent. Only `ships` shows it is gone.
+4. `recruit 18 37 26 swordsman 2` -> "2 of 2 swordsman recruited" although the city has no swords; no command lists the
+   castle's slots/queue, cancels a slot, or shows its weapon stock.
+5. `diplomacy 3 peace cancel` also cancels the trade treaty ("peace none, trade none"); there is no way to end only the peace.
+6. `ship-move 54 236 108` (a sea tile inside island 17's rectangle, a closed bay) -> "is land (island 17): sailing to the sea
+   tile nearest to it, 219,91", 17 tiles away.
+7. No command lists foreign soldiers, towers or a building's health on an island where we have no city; there is no way to
+   see a garrison or whether shelling hurts a Kontor. (`threats` only covers islands with a city of ours.)
+8. `screenshot ISLAND X Y` is written only "with the next frame" and showed neither units nor the camera spot asked for
+   in a windowless game; not usable for scouting.
+9. `unload SHIP all` at a full Kontor unloads only what fits ("unloaded 5.0 t of wood (15.0 t stay on board: Kontor room
+   or money)"), so a ship's holds cannot always be emptied for soldiers.
+
+### How to call it
+
+```python
+from war import conquer, claim, prepare, gather, muster
+steps = prepare(g, home_island)          # open steps with costs; do one per round
+res = conquer(g, 5)                      # {ok, reason, game_s, units_start, units_lost, ships_lost, destroyed, notes}
+if res["ok"]:
+    claim(g, 5, ship_with_tools_wood_gold)   # Kontor next to the deposit, then the gold mine
+```
+
+CLI: `python -I tools/agent/learn/war.py --island 5` (on the savegame copy), `--no-war` only reads the island.
+
+### War, follow-up: cheaper ways to gold (measured on the same save)
+
+- **Kontors on shared islands work** (`kontor-sites 1 N` with a ship lying there, then `found 1 N X Y`, cost 100 gold,
+  3 t tools, 6 t wood; the new city gets 30 t room per good and starts with food/tools/wood stock):
+  natives-only islands 0 (12 sites, found at 17,5) and 3 (5 sites, found at 14,6); islands with a computer city:
+  13 (1 site, 36,8), 15 (1, 21,4), 16 (4, 44,53), 10 (6, 43,36), 14 (16 sites incl. 7,27), all outside the owner's
+  territory. Islands 8, 7 (and 19 from the four coast points tried) listed none. Our own territory around a Kontor is
+  small (about 2 tiles of `:`); a marketplace (200 gold, 4 t tools, 10 t wood) widens it by about 8 tiles
+  (island 14: market at 6,15 turned rows 12-16 to `:`).
+- **A mine on a shared island is refused when the deposit lies in the other city's ground.** Island 14, ore 14,23:
+  `build ore_mine 14 14 23 0` -> "refused: another player's city x1 (14,23)" (also 13,21 / 14,22 / 13,23 / 15,22);
+  tiles in our own ground: "refused: no rock face". Islands 10, 13, 15, 16: the nearest Kontor site is 7-22 tiles
+  from the deposit and `build ore_mine I auto DX DY` -> "no free place for ore_mine within 8 tiles of that tile";
+  `find-site marketplace` near the Kontor found 0 places on island 10. So ore/gold on an island that has a computer
+  city is mineable only if the deposit is outside that city's ground and a market can stand near it. Natives
+  islands 0, 3, 6, 7, 8: `islands` lists no deposit there at all in this save (no gold to test), so "gold on the
+  natives' island can simply be mined" is untested; the Kontor part is proven.
+- **Weak colonies are not weak.** `conquer` on island 8 (Karlsrohe, no lone `w`): 12 units landed on three beaches,
+  none could move: forest (`t`) and rivers/walls (`w`) hold them where `units-land` puts them (units-go/units-attack
+  answer "ordered", nobody moves). 0 lost, 0 destroyed. Island 13: every beach lies on a lagoon/bay deeper than 6
+  tiles from the sea outside the rectangle; no landing. Island 10 (Frenkfurt): one beach landed, units stood.
+  Islands 6 (Erford) and 7 (Adfael) each have a lone `w` tower (25,20 / 17,16), like Keln.
+- **How Keln really fell**: the real-time agent's logs do not contain the assault: "KELN TAKEN by the user (no city of
+  White left there)" (reviews.md, game ~42:50) after "WAR with White now ... started by the user in the game" (~42:15),
+  i.e. a human played it in about 35 game minutes with what the logs list: ship 24 with 3 swordsmen, ship 36 with 3
+  cannoneers, recruits stuck without swords. Tower approach tried here: 5 cannoneers alone against the market from
+  the beach: all dead in 25 s, cannoneers stop 6-7 tiles away, inside the tower's 7.5 tiles (no out-ranging).
+- **Port**: `ship-move SHIP X Y` treats every tile inside an island's rectangle as land, also open sea in bays, and
+  redirects the ship to the nearest tile outside (island 13: beach 28,34 -> sea 134,312, 24 tiles away; island 17: 236,108
+  -> 219,91). Only `ship-move SHIP city I C` gets a ship into a harbour. Landing is then limited to what lies within 6
+  tiles of the rectangle edge.
+
+## Full game from an empty world (full_agent.py, stage 1 and 2) - what the game does, measured
+
+Port facts and traps (exact answers in the report of the agent that wrote this):
+
+- **`sites NAME I MAX` shows at most about 24 places** (`sites forester 17 100` answers `error: sites NAME ISLAND [MAX]`),
+  the best by the game's own score, and those are mostly the places far from the town. Filter them yourself
+  (distance to a market, own map) or ask `find-site NAME I X Y R` around each market. `sites` works on a discovered
+  island before there is a city (all `no-road`); `sites quarry`/`stonemason` answer 0 places there.
+- **`build NAME I auto X Y` builds on the free place nearest to X Y within 8 tiles, not at X Y.** A fisher asked for at
+  a site you checked came out on a beach tile no road can reach (`road: no way found`), a stonemason went to a spot
+  10 tiles from the quarry. Where a `sites` row says `road` (a road touches it) build exactly there: `build NAME I X Y`.
+  A fisher needs a land tile beside it that takes a road: check the map, build exactly, lay `road I x1 y1 x2 y2`.
+- **Fishing grounds**: the water score of `sites fishers_hut` counts lakes and sea without shoals. `alerts` says
+  `fishers_hut at X,Y: N fish-ground tiles in reach` (N < 8: nothing to catch); pull those down.
+- **Quarry**: the stonemason's worker walks over the quarry's tiles (logistics.cpp, "works the quarry's tiles as ripe
+  fields") inside the stonemason's radius 7 and needs walkable free land from the stonemason to the quarry. A quarry
+  that houses have closed in (auto puts it nearest the market) never gives a brick. Pick a quarry site with free land
+  around it, build the stonemason next to it at once, check a path over free land on the map. `alerts` says nothing.
+- **`economy` has no stone**; bricks show up only when the stonemason works. `production` omits the quarry.
+- **Houses eat the meadow**: `build house auto` fills every free tile; sheep farms fell from 70 % to 5 % within 30
+  minutes. Place houses yourself from `house-sites I 60` (`x y distance-to-market`), 4 tiles away from any farm.
+  `[FULL] ... nobody collects` on a sheep farm or weaving hut means no market within about 9 tiles of it.
+- **Wood is spent by rises before you can save it** (3 t each as soon as it arrives): a market (10 t) is hard to pay
+  when a town of 100 settlers grows. I tried a wood reserve on the idle ship (`load`/`unload`): no clear gain.
+- **A founding costs the opening time.** Looking at five islands cost 8 minutes of game time and the town of a
+  1-hour game had 1 resident at minute 13; take the first island that scores well (ship speed about 1.5 tiles/s,
+  50 tiles = 35 s). `kontor-sites` lists only the 15 sites nearest the ship: sail to the best listed one (its world
+  position is in the row) and ask again until the best site is `ok`. `ship-move SHIP X Y` to a tile in a bay answered
+  `... is land: sailing to the sea tile nearest to it` and the ship stayed where it was.
+- **A Kontor reveals the crops of its island at once**; other islands need `explore SHIP` (100 s with the ship there).
+- **Natives barter**: at a natives' Kontor `load SHIP spices 5` answers `nothing moved` until you `unload SHIP cloth 8`
+  there; then 17 t of spices came for 8 t of cloth (`cities I C` shows "sells: spices 22 t at 0; buys: alcohol up to
+  10 t at 0; cloth up to 10 t at 0"). Computer players' Kontors sold nothing in the first 40 minutes.
+- `cities` lists every player's cities, yours say `owner 0 (you)`. Class counts are in `cities I C`
+  (`pioneers: 97 inhabitants, satisfaction ...`). A satisfaction of 45 with `cloth 33%` makes the settlers leave.
+- The game is deterministic: same seed, same orders, same result. Any tiny change of a rule moves a 1-hour result by
+  +-100 residents on a seed, so judge a change on all three seeds and do not trust one run.
+
+Agent facts (seeds 42, 7, 1602, difficulty 1):
+
+- Home island choice by the map: free land, forest and meadow windows reachable from the Kontor, rock for a quarry.
+  Seed 7's two nearest islands, 10 (4 rock tiles) and 17, play very differently; seed 1602's nearest big island has no
+  rock at all, island 17 (111 tiles away) has meadow for only a few farms.
+- 1-hour results of the agent as left: 130 to 260 settlers+ of which none reaches 300 on all seeds (see report).
+  The binding limits were, in this order: wood (forest near the markets used up by minute 30), meadow for 2 full
+  sheep farms (cloth), fishing grounds, then money (tools bought at 90 cost 150 to 250 gold a minute).
+
+Results of full_agent.py as left (defaults, seeds 42 / 7 / 1602, 8 game hours, windowless, 90-135 s real each):
+
+- Settlers+ at 1:00: 200 / 146 / 150, at 2:30: 420 / 305 / 139, final 517 / 103 / 324 settlers (+16 citizens on 1602, who
+  had 223 citizens at 5:00). Money never below 0, balance at the end +16 / -2 / +47. No merchants anywhere.
+- The biggest single lever found: from 3000 gold the Kontor asks the free trader for wood, tools, cloth and food at high
+  prices (`rich_at`). Seed 1602 went from 163 to 791 settlers in one variant (12000 gold limit) because the trader
+  then brought cloth and food that the island could not make. The trader sells what the computer players bring.
+- Regression method that worked: keep a snapshot, the game is deterministic, put every new rule behind a parameter
+  and compare the 1:00 numbers of all three seeds (`run3.py HOURS [PARAMS_JSON]`, `FA=module` for a snapshot).
+- `advance N fast` stops at a fire/plague message with 0 s progress when the same message is pending: use `nostop`.
+
+### Gates of the citizens task (8 worlds, 8 game hours; full_agent.py, snap_kept.py = the kept file)
+
+- **The "stall" is a bankruptcy.** `advance` answers `error: the game is not running (menu, loading or a video)` for good once
+  money has fallen to about -500..-1250 with the settlers gone (seed 7 on bin-v2: 6:00 219 settlers, money 80, balance +10;
+  6:30 0 settlers, money -1248, balance -135; `state` and `events` answer the same error). It is the game over after the
+  Crown's help, not a hang of the port or a pending fire message. Resume/pause do not bring the game back.
+- With bin-v2 the same agent is much less stable than with the old build (mean 2.62, six of eight worlds end in
+  bankruptcy with defaults); the collapse comes with stage 1 alone (luxury chains, fire stations off: 3 of 8 still end so).
+  What disappears first is cloth (supplied 0 %), then the settlers, then the taxes while the running costs stay.
+- Tried and DROPPED against gates/v2-base.json: idle_demolish=1 (mean 2.62 -> 4.65, but three worlds lost: verdict DROP by
+  the rule), stage-2 features off (mean 1.63, two worlds lost). Not gated for lack of time: cloth_gate, chain_fix,
+  buy_luxury (all in the file as parameters, default 0).
+
+## State after the night of 2026-11-19/20 (written by the session lead; read this first)
+
+Goal: aristocrats after 8 game hours. Reached: settlers only. No world has citizens yet.
+
+What is measured (16 worlds, 8 game hours, `gate.py`, build of 2026-11-20 00:00 with the port fixes):
+
+| version of full_agent.py | mean score | bankrupt worlds | file |
+|---|---|---|---|
+| reference (fisher thresholds matched to the new site score) | 8.17 | 2 | gates/b0.json |
+| + quarry rule that lets the game confirm the stonemason's place | 9.02 | 3 | gates/b1-stone.json |
+| + workshop before more plantations, field land >= 22, replanting | 9.78 | 3 | gates/b2-chains.json |
+
+The old Jev driver (tools/agent/jev_driver.py, local decision model, unchanged, speed 8): 28 pioneers, a town in
+debt, 30 pioneers after 8 hours on seeds 42, 7, 1602. Not a base to build on without its coach.
+
+How to work on full_agent.py (learned the hard way):
+
+- The game is deterministic on one build, but a change of the port's answers changes play: after the fisher score
+  was corrected, the same agent fell from 11.0 to 4.6 because its threshold (`f[2] >= 22`) no longer matched.
+  After every engine build, replay the last kept version before judging anything.
+- Judge by the mean over 16 worlds and the number of bankrupt worlds. A rule "at most two worlds may lose" throws
+  away real gains: single worlds swing by a third on any change.
+- "error: the game is not running (menu, loading or a video)" in the middle of a game is the game over screen after
+  a bankruptcy, not a hang. full_agent.py ends the game with note "bankrupt at H:MM".
+- The free trader fills four buy orders at most and brings little: 8 t of alcohol in 30 minutes, no bricks in an
+  hour. Bricks, alcohol, tobacco goods and spices must be made or shipped.
+
+Open defects, in the order they block citizens (each seen in the game's own output):
+
+1. Public buildings find no place in a dense town: `build tavern 17 auto 51 36 -> error: none of the 8 best places
+   can be reached by a road within 20 tiles`, `build school ... -> no free place for school within 8 tiles`. On seed
+   13 at 7:00, 152 of 225 houses lack a tavern, 96 a school, with 54,000 gold and 140 t of bricks in store. Reserve
+   the places before houses fill the land, or pull down two houses for one.
+2. Sugar: `build-many sugarcane_field 17 28 39 33 44 -> built 0 of 36, refused: terrain x36` and a rum distillery
+   with `no sugar delivered`. Find out what the terrain refusal means for sugarcane (tobacco fields work beside it).
+3. Spices on a north island and alcohol/tobacco on a south island need a second island: the agent has no colonies
+   and no ship route. Barter with natives brings 10 to 20 t of spices a trip, not a supply.
+4. Three to four of 16 worlds die or never start (seeds 5, 77, 500, 4242): opening and money control.
+5. Idle producers cost money all game (fishers without fish, sheep farms without meadow).
+
+Gold (for jewellery, needed by aristocrats): a Kontor can be founded on a natives' island and on a shared island
+outside the owner's ground; conquest of a computer's walled city failed with 12 units (see the War section).
+Claiming a free gold island early is the cheap way where one exists (seed 42: island 5, seed 1602: island 8).
+
+Addendum 01:30: full_agent.py as left plays exactly the kept state (gates/final-2026-11-20.json = gates/b2-chains.json,
+mean 9.78). Two more things were tried and are NOT in the default play:
+
+- `make_room=1` (in the file, default 0): when the game finds no free place for a tavern or school, a rectangle of
+  houses beside a road is pulled down and the building put there. On seed 13 it brought the houses lacking tavern
+  or school from 176 of 225 down to 13 of 215. In the gate it lost (9.38 against 9.78, seed 7 bankrupt): public
+  buildings cost 15 to 30 gold a minute each and pay only once citizens come. Switch it on together with the supply
+  of alcohol, tobacco goods and spices, not before.
+- Clearing trees before planting fields, plantation places counted with forest as field land, and no houses within
+  4 tiles of a plantation (snap/b3_room_fields_dropped.py): mean 7.53, two more bankrupt worlds. More plantations at
+  35 gold a minute sank towns that could not pay them. `refused: terrain x36` for fields was not trees alone: on
+  seed 13 the plantation's whole field area was houses and roads.
+
+So the next step is not another building rule but the money: a town must know what a plantation costs and earns
+before it builds one (the planner has the numbers), and switch off or pull down what does not work.
+
+## 2026-11-20 morning: first citizens (rise bundle, now the default) - read this before the section above
+
+Kept state: `full_agent.py` with `rise=1` (default), gate `gates/e0-rise-default.json`: mean score 14.56 (before 9.78),
+1 of 16 worlds bankrupt (before 3), citizens on 7 of 16 worlds (1,349 in all), no merchants yet. Snapshot
+`snap/rise_2026-11-20.py`; the state before it is `snap/kept_2026-11-20.py`. Game copy for the gates: `O1602_BIN=D:\anno\open1602-bin-v3`
+(the build with the new `city` lines; the kept agent replayed on it gave the same 9.78).
+
+The game's rule for rising, read in `engine/sim/src/houses.cpp` and `consumption.cpp` and confirmed in play:
+
+- A full house rises when the food supply is exactly 100 %, the NEXT class would be fully content (128), its public
+  buildings reach the house and the Kontor holds the materials (citizens 2 tools, 2 wood, 6 bricks).
+- A class is content when the sum of the supply levels of its goods reaches curve[tax] * share * goods / 128. At the
+  normal tax that is 0.94 of 2 goods for settlers, 2.81 of 4 for citizens, 3.87 of 5 for merchants, 5.02 of 6 for
+  aristocrats. At tax 64 (the lowest) it is 1.89 of 4, 2.60 of 5, 3.37 of 6. An empty class is at the normal tax.
+- A good nobody asks for yet counts as fully supplied, but a house waiting to rise already asks for the next class's
+  goods. So before the first citizen, tobacco goods and spices are at 0 % unless a few tons lie in the Kontor; with a
+  few tons they are at 100 % (only the waiting house uses them). The same holds for cocoa before the first merchant
+  and for clothes and jewellery before the first aristocrat.
+- Building a castle or cathedral lowers what every class asks for, for about half an hour (satisfaction bonus).
+- `city I C` now prints this: `next class citizens: would be at satisfaction 93 of 128 ...; wants 2.81 of its 4 goods
+  fully supplied, now: cloth 100% alcohol 5% tobacco_goods 100% spices 0%`, and for every class `wants N of its M goods`.
+
+What the rise bundle does (each seen to work in play):
+
+- accepts the trade treaties the computer players offer (`diplomacy N trade accept`); their Kontors sell spices,
+  tobacco goods, alcohol, cocoa, cloth (25), food (13) and buy tobacco goods (75), alcohol (60), bricks (33);
+- the ship buys there what the next class or the highest class lacks, and cloth when the town runs short of it;
+- asks the free trader for the goods only the next class wants (he only resells what players sell: unreliable);
+- citizens, merchants and aristocrats pay tax 64, so they ask for fewer goods;
+- keeps 4 t of wood for rising houses once tavern and school stand and the next class would be content;
+- pulls down houses for a tavern or school that finds no free place (`make_room`, part of rise);
+- a ship that cannot reach a natives' Kontor (it may lie 9 tiles inland) comes home and skips it from then on.
+
+Tried and dropped (switches in the file, off):
+
+- `tax_dyn=1`, the highest tax each class's supply still contents: citizens mean 28 against 84, 4 worlds bankrupt.
+  The supply swings with every ship load; a tax set by the best moment leaves the class discontent in the next.
+- `rise_pubs=1` (public buildings at their unlock count, paid down to 300 gold) together with `rise_buy=1` (the ship
+  also buys food and bricks): 9 of 16 worlds bankrupt. Spending the gold reserve starves fishers, sheep and weavers.
+  Not gated apart yet.
+
+`gate.py --why` prints per world what holds the next class back and when each step was first reached (the result's
+`marks`). On the kept state: the school comes 1.5 to 4 hours after the 100th settler (it waits for 150 settlers,
+2,300 gold and bricks), five worlds have no bricks at the end, the supply by one ship is lumpy (citizens fall back),
+food below 100 % blocks rising on several worlds, and three worlds never start (seeds 500, 999, 4242).
+
+### Single changes gated against the kept state (2026-11-20, 16 worlds, 8 hours; reference 14.56, 1 bankrupt)
+
+Every change sits behind a number in `PARAMS` that defaults to off; the replay with all of them off gives the
+reference again (`gates/e2-default.json`).
+
+| change (`--set`) | mean score | bankrupt | verdict and what was seen |
+|---|---|---|---|
+| `pub_scale=1.0` (tavern, school at their unlock count) | 9.93 | 5 | drop: their running costs come before citizens pay |
+| `rise_buy=1` (ship buys food and bricks) | 10.95 | 3 | drop |
+| `rise_pubs=1` (public buildings from the gold reserve) | lower on 10 worlds | | drop: the reserve is what fishers, sheep and weavers are built from |
+| `tax_dyn=1` (highest tax the supply contents) | citizens 28 against 84 | 4 | drop: the supply swings with every ship load |
+| `weavers_on=1` (an empty purse does not switch off weaving huts) | 13.81 | 1 | within the noise here; it is the cause of the collapses when money is tight (seed 42 with `pub_scale=1.0`: huts off at 4:26, 70 t of wool piled up, cloth gone at 6:00, bankrupt) |
+| `weavers_on=1 trade_sync=1` (refused buy orders asked again) | 8.98 | 5 | drop: the orders that now stand cost more gold than the town has |
+| `weavers_on=1 cloth_ship=12` (ship keeps 12 minutes of cloth) | 13.01 | 2 | drop |
+| `weavers_on=1 save_up=1` (no houses while a key building waits for wood) | 8.05 | 6 | drop: fewer houses, fewer taxes; one world broke after 59 minutes |
+| `weavers_on=1 max_houses=80` | 10.97 | 3 | drop: a small town does not pay its fixed costs |
+| `weavers_on=1 open_fix=1` (Kontor only where sea is near; sail up to it to unload) | 14.11 | 1 | no world lower, seed 500 plays now: keep |
+| `barter_every=601`, `houses_first_until=13` | 14.56 | 1 | no effect at all (the numbers do not bind): no measure of the noise |
+
+What these say together: money decides. A town lives on the taxes of many houses, the houses on wood and cloth.
+Whatever slows the early houses or adds running costs before the next class pays ends in bankruptcy. Findings on the
+money side, each read in the engine and seen in play:
+
+- The Kontor pays its own bid to the free trader, and he sells as soon as the bid is above his cost, which is half
+  the base price or less (`trader.cpp`). The agent bids the full base price (wood 30, cloth 50, food 26): twice what
+  is needed. `bid_pct` sets the bids in percent of the base price.
+- A felled forest tile grows again by itself (13 minutes), and planting forest there is refused ("terrain"). The
+  foresters go bare because houses are built on the felled land. `forest_keep=1` keeps houses out of their reach.
+- Taxes are linear in the rate (`tax_income`): citizens at tax 64 pay half.
+- Computer players sell wood at 15, food at 13, cloth at 25, bricks at 22 a ton to a ship with a trade treaty.
+- A natives' village takes 10 t of cloth and of alcohol and uses about 0.2 t a minute: one barter trip an hour.
+- `kontor-sites` offers beaches that no sea touches (an inland shore): a Kontor there cannot be reached by ship
+  (seed 500). The port should not list them.
+
+### Later on 2026-11-20: faster games, how noisy a gate is, why towns die
+
+**Games are four times faster.** Measured: of the real time of a game, 30 % was the game running ahead and the rest
+waiting, not computing. Every command had to wait for the next frame, and a frame without a window still drew the
+whole picture in software (19 ms); and Python's timed `connect` waits for the next tick of the Windows timer (15 ms).
+Now a game started with SDL's dummy video driver draws nothing unless a screenshot is asked for, is not held back to a
+screen refresh, and waits up to 40 ms for the next command instead of spinning; `Game.ctl` connects without a
+timeout. A question costs 0.3 ms instead of 19 to 45. Every command still gets a frame of its own (an order is
+carried out before the next command is read: a first try that skipped the frame changed play). Check: the kept agent
+gives 15.78 again, 15 of 16 worlds end the same (seed 999 wavers by minutes with or without the change). A gate of 16
+worlds over 8 hours: 71 s instead of about 300 s. Game copy with it: `O1602_BIN=D:\anno\open1602-bin-v4`.
+
+What is left: a game holds 1.4 GB, so 16 run at once on 32 threads (61 GB, most of it taken by other programs).
+A GPU would not help: nothing is drawn, and the game's logic is a chain of small dependent steps, not one sum over
+many independent items.
+
+**One gate is noise.** Changing the purse's floor from 2,000 to 1,990 or 2,010 (a change that should not matter)
+gives means of 12.3 and 19.0 against 15.8. One run of 16 worlds is good to about +-3 points. All single gates above
+between 11 and 19 say nothing; only the clear ones stand (rise: citizens on 7 worlds against none; `forest_keep`,
+`save_up`, `rise_pubs`: 6 to 9 worlds bankrupt). `triple.py` runs a configuration three
+times with the floor jittered (48 games, 3.5 minutes) and counts dead worlds and collapses (`drops.py`: half an hour
+in which settlers and citizens fall by a quarter).
+
+| configuration (three runs each) | mean | dead of 48 | collapses (cloth) | citizens |
+|---|---|---|---|---|
+| kept state (tax 96, open_fix, weavers_on) | 15.68 | 7 | 63 (37) | 4,082 |
+| `barter_fix=1` | 13.67 | 10 | 50 (25) | 2,524 |
+| `barter_fix=1 cloth_buy=40` (standing cloth order at the free trader) | 10.02 | 18 | 66 (39) | 2,487 |
+| the same with `cloth_ship=15` | 12.66 | 15 | 58 (30) | 2,471, and the first 42 merchants |
+
+**Why towns die.** All seven dead worlds of the kept state went the same way: cloth runs out (often with thousands
+of gold in the purse), the settlers fall back to pioneers within half an hour, taxes halve while the running costs
+stay, and the purse sinks by 20 to 190 a minute to the bankruptcy at -1,000. The town never recovers because the
+agent's cloth rules ask for settlers: with none left, no cloth is bought. Two causes of the cloth running out were
+found in the logs: the barter trips to the natives carry off 10 t of cloth every ten minutes, also when the Kontor is
+full of what the natives give (seed 314: 39 t of cloth gone, 360 settlers down to 160, 20,000 gold in the purse); and
+the cloth in store is small against what a town uses (see the cloth order below).
+
+Port problems seen (not fixed): `off` is accepted for taverns, schools and churches, which the game's own panel
+cannot stop, and a stopped one costs nothing and still serves its houses: the port should refuse it (the agent does
+not use it). `kontor-sites` lists beaches no sea touches.
+
+More triple runs (48 games each; the kept state stands at 15.68, 7 dead, 63 collapses of which 37 by cloth):
+
+| configuration | mean | dead of 48 | collapses (cloth) | citizens | merchants |
+|---|---|---|---|---|---|
+| `cloth_ship=15` (ship keeps 15 minutes of cloth, buys it for a fallen town too) | 14.63 | 9 | 56 (32) | 3,819 | 0 |
+| `sheep_v2=1` | 11.03 | 14 | 53 (18) | 2,242 | 0 |
+| `cloth_gate=1` (no houses while cloth is short) | 12.04 | 11 | 67 (34) | 2,732 | 0 |
+| `sheep_keep=4` (no house within 4 tiles of a sheep farm) | 11.45 | 18 | 68 (38) | 2,783 | 0 |
+| `sheep_keep=4 min_meadow_alert=8` | 11.92 | 17 | 71 (44) | 3,021 | 153 |
+
+None beats the kept state; everything that takes house places away ends with more dead worlds. Where the cloth of
+a town really comes from (seed 4242, read from the log): not from its sheep (one farm at 0 %, no weaver left) but
+from the free trader, through a buy order of 40 t at 50 that the agent places in the first minutes, when the purse
+is still above `rich_at`, and never withdraws. The trader keeps the stock near 38 t for hours; when he stays away the
+stock is gone in 15 minutes (400 settlers use 2.4 t a minute), the computer players' Kontors hold no cloth either
+(`load cloth 10 -> nothing moved`), and the town falls. A town of 400 settlers needs three sheep farms with 18 meadow
+tiles each in reach and two weaving huts; the agent's farms stand where houses then cover the meadow.
+
+So the next real step is a town that keeps its own cloth: the places of sheep farms (and later plantations) fixed
+before the houses come, and the houses built around them, instead of rules that forbid single house places
+afterwards. Until then the kept state stays as it is: `rise=1`, `tax_up=96`, `open_fix=1`, `weavers_on=1`, every
+other switch off; reference `gates/f0-v4.json` (15.78) and the triple run `gates/r0-*.json`.
+
+### The cloth order (2026-11-20, late morning): the one change of the day that cut the deaths
+
+The two rows above with `cloth_buy=40` were misread at first. `cloth_buy` does not add an order: below a purse of
+`min_money + 1500` the agent's buy loop asks for a third of the amount, so `cloth_buy=40` shrank the standing order
+from 40 t to 13 t. Those rows measured a smaller store of cloth, not dear cloth. The test that followed holds the
+order at a fixed level whatever the purse (`cloth_hold`, three runs each):
+
+| cloth order held at | mean (the three runs) | dead of 48 | collapses (cloth) |
+|---|---|---|---|
+| 40 t (what the kept state did by accident) | 15.72 (12.3 15.8 19.1) | 6 | 63 (36) |
+| 80 t | 15.16 (15.2 14.5 15.8) | 2 | 54 (25) |
+| 120 t | 14.84 (14.8 14.6 15.1) | 2 | 54 (25) |
+
+The mean is the same within the noise, but two worlds die instead of six or seven and the three runs lie within 1.3
+points instead of 6.7. `cloth_hold=80` is the default now. Kept state: `rise=1`, `tax_up=96`, `open_fix=1`,
+`weavers_on=1`, `cloth_hold=80`; reference triple `gates/r4-hold80-*.json`, snapshot `snap/hold80_2026-11-20.py`.
+
+Of the defaults, `rise` rests on a clear result (citizens on 7 of 16 worlds against none), `cloth_hold` on the
+deaths above, `open_fix` on seed 500 (it could not unload and now plays). `tax_up=96` and `weavers_on=1` rest on
+their mechanism only: their single gates lay inside the noise. The steps of the night before (8.17, 9.02, 9.78)
+lay inside it too.
+
+The headless speed-up was also checked outside `advance ... fast`: `advance 600` at speed 8 takes 75.0 s on the old
+and the new build, a running game left alone gains the same game time (85 s in 10.7 s), a screenshot is the same
+file size, and an idle game uses 0.03 s of CPU in 5 s instead of 5.7 s (the old build kept a core busy drawing).
+
+### 2026-11-20, noon: more triple runs on the kept state (15.16, 2 dead of 48, 54 collapses of which 25 by cloth)
+
+| configuration | mean (the three runs) | dead | collapses (cloth) | citizens | merchants |
+|---|---|---|---|---|---|
+| `hut_near=10` (a weaving hut within 10 tiles of every farm that gives wool) | 13.67 (15.4 12.7 12.9) | 5/48 | 61 (30) | 3,299 | 0 |
+| `hut_near=10 sheep_keep=4` | 13.65 (15.6 12.2 13.2) | 12/48 | 53 (35) | 2,460 | 375 |
+| `hut_near=10 sheep_keep=3 min_meadow_alert=6` | 7.92 | 14/48 | 70 (42) | 576 | 0 |
+| `pub_scale_up=1.0` (church at 150 citizens, bathhouse at 210) | 14.23 (14.6 12.6 15.4) | 2/48 | 57 (26) | 2,997 | 0 |
+| `tools_hold=30` (tools order of 30 t at 90 whatever the purse) | 7.55 (7.1 8.1 7.5) | 7/48 | 41 (12) | 1,364 | 0 |
+| `tools_hold=60` | 4.88 (3.8 5.6 5.2) | 10/48 | 57 (20) | 390 | 0 |
+| `tools_hold=30 wood_hold=40` (two runs) | 7.93 | 4/32 | | 1,170 | 0 |
+
+None is kept. What they show:
+
+- Tools from the free trader are what a town cannot afford: a standing order of 30 t at 90 halves the score. The
+  kept state asks for 10 t while the purse is below 3,500, and its towns stand at 0 to 10 t of tools most of the
+  time (seen in the watched game: tools 0 at 2:30 with 5 t of wood and 70 t of bricks waiting). Tools of one's own
+  (ore mine, smelter, toolmaker: `own_tools`, in the file, tried on one world only) are the way out, as the strategy
+  skill says; they need 20 t of wood and 10 t of tools at once.
+- Why the sheep farms give no cloth, read from `production` and `alerts`: a market cart takes wool only from a full
+  store, the weaver's carrier walks 15 tiles, and the agent puts every weaving hut beside the first farm; farms
+  further off fill up (8.8 t "nobody collects") and stop. With `hut_near` the wool is fetched, but then the meadow
+  is what lacks: 1 to 13 of the 18 tiles a farm needs, the rest covered by houses or grown over by forest.
+  Keeping houses 4 tiles away (`sheep_keep`) again costs worlds (12 dead of 48).
+- The whole ladder to merchants works when the purse allows it. Seed 23 with `hut_near=10 sheep_keep=4`: citizens at
+  2:08, 150 citizens at 4:58, bathhouse and church at 5:43 with 16,000 gold, merchants at 6:09, 125 merchants at
+  8:00, and the aristocrats would have been at 96 of 128 at 7:30. Seed 99 once held 613 citizens with church and
+  bathhouse from 4:06 and no merchant until 7:51: cocoa and alcohol at 0 % (no Kontor in reach sold them).
+- The barter trips still carry cloth to the natives when the Kontor is full of spices (watched game: 63 t of spices
+  in store, a trip every ten minutes). `barter_fix=1` stops that; it was measured before `cloth_hold` only.
+
+A game to watch: `python -I tools/agent/learn/full_agent.py --seed 42 --watch 8` plays in a window at speed 8 and
+writes on the screen what the town waits for (`say`). It waits when the watcher pauses and leaves the window open at
+the end.
+
+### 2026-11-20, afternoon: what a town runs out of, and fire
+
+More triple runs on the kept state (15.16, 2 dead of 48):
+
+| configuration | mean | dead | citizens | what it showed |
+|---|---|---|---|---|
+| `barter_fix=1` | 10.45 | 8/48 | 1,349 | the barter trips are where most towns get their spices or tobacco goods from; cutting them cuts the citizens |
+| `own_tools=1` (first version) | 15.09 | 5/48 | 4,543 | not a test of own tools: no game ended with a toolmaker (5 had a mine, none a smelter, 17 islands have no ore in reach) |
+| `food_hold=30` (food order of 30 t whatever the purse) | 7.32 (two runs) | 8/32 | 920 | a town cannot pay its food at the free trader's price |
+
+Buying at the free trader's price only works for the little a town needs of it (cloth: 80 t held is the kept
+state; tools 30 t, food 30 t and wood were each tried and each sank the towns). What a town eats and builds with it
+has to make.
+
+What stands in the way of that, each read from the game:
+
+- **Fire.** `disasters.cpp`: with 80 pioneers or more a fire breaks out at 15 % of the city's events (every 30 to 40
+  seconds), at 21 % from 120 and 31 % from 150 pioneers; below 80 pioneers and below 250 pioneers and settlers
+  together there is no fire at all. The agent's towns hold 80 to 270 pioneers for hours (no tools to let them rise),
+  and its fire station is the last thing a round asks for, when the wood is gone. Seed 42 at 2:27: more than twenty
+  fires, no fire station, houses down from 102 to 68, markets from 5 to 0, foresters from 5 to 1, with 10,000 gold
+  in the purse. `fire_first=1` and `pioneer_cap` are in the file, being measured.
+- **Land.** After 90 minutes the city's ground is nearly full: seed 42 has 93 free tiles left, 175 of forest and 97
+  houses. Houses, forest and meadow share what the markets' circles cover; a new market costs 10 t of wood.
+- **Wool.** A market cart takes wool only from a full store, a weaver's carrier walks 15 tiles; the huts stand by
+  the first farm (`hut_near` puts one by every farm that gives wool). Then the meadow lacks.
+- **Forest.** It can be planted on every free tile of the city (44 of 44 tried), not where trees stand already.
+  Felled forest grows back by itself; no house place is offered on tree tiles. `forest_plant=1` plants the free
+  land in a forester's reach. In two single games the towns then had 354 inhabitants after an hour (240 and 156
+  without), and lost their foresters and markets to fire afterwards like the others.
+- **Tools.** The chain now gets as far as iron: mine by a road, smelter and toolmaker at the game's own free places
+  near a market (beside the mine there is no place with a road). Seed 13: mine at 2:45, smelter at 3:00, 120 t of
+  iron by 6:30, and no toolmaker, because that game's stonemason gave 4 t of bricks in all and a toolmaker needs 5.
+
+### 2026-11-20, 13:30: the citizens phase costs more than it pays (read this before testing growth rules)
+
+Triple runs on the kept state (15.16, 2 dead of 48):
+
+| configuration | mean | dead | of them after citizens / never any |
+|---|---|---|---|
+| `fire_first=1` | 9.30 | 19/48 | 8 / 11 |
+| `pioneer_cap=76` | 11.64 | 12/48 | 10 / 2 |
+| `fire_first=1 pioneer_cap=76` | 6.64 | 25/48 | |
+| `cloth_floor=50` (no houses while the cloth store is under half) | 10.62 | 14/48 | 9 / 5 |
+| `cloth_floor=75` | 5.44 (two runs) | 15/32 | |
+
+Worlds compared half hour by half hour with the kept state (seeds 7, 314, 13 with `fire_first=1`): up to hour 4 they
+do better (20,000 gold against 2,500, the markets and foresters stand), and the fall begins with the first citizens.
+Seed 314, from the log:
+
+- 4:21: 337 inhabitants, taxes 508, running costs 165, purchases 150, 20,793 gold;
+- by 6:21: 3 taverns, 3 schools, a church and a bathhouse; running costs 450, taxes 660 to 740, purchases 360 to 410
+  (every rise takes 2 t of tools, bought at 120 with a full purse), 926 gold left;
+- the stored spices (70 t, from barter) and tobacco goods (38 t) are used up by 369 citizens within an hour, the
+  citizens fall back, the running costs stay: bankrupt at 7:45.
+
+So a rule that makes a town grow faster brings it to this phase sooner, and many of the "worse" rows above and
+before are towns that reached citizens and died of them (see the split of the dead). Two things follow: the citizens
+phase has to carry itself before growth rules can be judged (`pub_pace=1`: a public building only when the balance
+carries its running cost and 15 minutes of the upper classes' goods lie in store; `rich_tools`: the price offered
+for tools with a full purse), and the goods of the citizens have to be made at home, which needs land: seed 314's
+island (40 x 40, spices at half speed) has five plantation places left after four hours, none with more than 9 of
+the 19 fields a plantation needs.
+
+`fire_first=1` as written also kills 11 worlds before any citizen: a fire station at 15 settlers costs 15 gold a
+minute when the balance is still negative, and houses wait for its wood. Fires themselves are real (20 in two hours
+on seed 42 without a station); the rule needs a later start, not dropping.
+
+### 2026-11-20, 14:00: measured on 48 different worlds from now on (the jittered triple was not independent)
+
+The triple run with the purse's floor moved (1990, 2000, 2010) plays the same game three times on every world that
+is far above the floor; its three means agree and say less than they seem to (`pub_pace=1` gave 11.2, with
+`rich_tools=90` 16.9, `rich_tools=90` alone 11.8). `triple.py` now plays three sets of sixteen different worlds
+(a: the sixteen the agent was built on; b and c: thirty-two it had never seen); `--jitter` is the old way. All rows
+above this section were measured the old way: the clear ones stand (what killed a third of the worlds), the close
+ones do not.
+
+On the 48 worlds (mean of the three sets, dead worlds, citizens):
+
+| configuration | mean (a b c) | dead | citizens |
+|---|---|---|---|
+| state kept until 13:55 (`rise=1 tax_up=96 open_fix=1 weavers_on=1 cloth_hold=80`) | 9.64 (14.5 6.6 7.8) | 8/48 | 1,872 |
+| without the rise bundle (`rise=0`) | 6.98 (8.7 5.5 6.8) | 9/48 | 0 |
+| `cloth_hold=0` (the cloth order as it was) | 9.90 (15.8 4.9 9.0) | 8/48 | 2,104 |
+| `tax_up=64` | 6.15 (7.3 5.2 6.0) | 15/48 | 532 |
+| `pub_pace=1 rich_tools=90` | 12.14 (16.9 10.4 9.1) | 4/48 | 2,884 |
+
+What this settles: the rise bundle is real (no citizens without it); tax 96 for the upper classes is better than 64
+(a third of the worlds die at 64); the held cloth order is not shown to help the score on new worlds (it halves the
+cloth collapses, 15 against 32, and stays); and pacing the public buildings with tools offered at 90 is better on
+each of the three sets, with half the dead. The agent was built on set a and does worse on b and c (14.5 against 6.6
+and 7.8): judge by all three.
+
+**Kept state since 13:55:** `rise=1 tax_up=96 open_fix=1 weavers_on=1 cloth_hold=80 pub_pace=1 rich_tools=90`;
+reference `gates/s1-pace-tools90-{a,b,c}.json` (12.14, 4 dead of 48), snapshot `snap/pace_2026-11-20.py`.
+
+What the 32 new worlds show (kept state before pacing, end of game):
+
+- Ten of them end with 20,000 to 157,000 gold and no citizens, all for want of bricks (0 to 5 t): the stonemason's
+  store is full (8 t) and nobody collects. Either no road touches it (`[ROAD]` alert; the agent's own road search
+  finds no road nearby: `road_fix=1` lets the game lay one to the nearest market) or no market is in reach and the
+  10 t of wood for one never come together (seed 10946: 156,821 gold, 1 t of wood). `ship_base=1` buys wood, bricks,
+  tools and food from the computer players.
+- Three never start: the Kontor stands on a beach the ship cannot come within 5 tiles of (sea within 4 tiles on
+  the map, but a lake or behind a reef). `open_fix=2` sails to the place before founding and takes only one the
+  game says the ship comes within 4 tiles of; all three then play (184, 309 and 391 inhabitants after two hours).
+
+### 2026-11-20, 14:30: ship purchases kept; the stages of the agent on the same 48 worlds
+
+On the 48 worlds, against the state with paced public buildings (12.14, 4 dead):
+
+| configuration | mean (a b c) | dead | citizens | merchants |
+|---|---|---|---|---|
+| `ship_base=1 road_fix=1` | 16.20 (16.6 13.3 18.7) | 6/48 | 4,640 | 25 |
+| `open_fix=2` | 10.26 (6.6 11.0 13.2) | 9/48 | 1,830 | 0 |
+| `open_fix=2 ship_base=1 road_fix=1` | 15.69 (18.4 10.7 17.9) | 5/48 | 4,074 | 194 |
+
+`ship_base=1 road_fix=1` is kept: better on the two new sets by 3 and 10 points, the same on set a. `open_fix=2` is
+not kept although it does what it was built for (the three worlds that never started now play): the sums with it
+are not better, and set a alone moved from 16.9 to 6.6 with it, which is the size of the chance in one set of
+sixteen. It stays in the file for a later look (it delays every opening by one sail to the Kontor's place).
+
+**Kept state since 14:15:** `rise=1 tax_up=96 open_fix=1 weavers_on=1 cloth_hold=80 pub_pace=1 rich_tools=90
+ship_base=1 road_fix=1`; reference `gates/s2-ship-{a,b,c}.json` (16.20, 6 dead of 48, citizens at the end on 22
+worlds, merchants on one), snapshot `snap/ship_2026-11-20.py`.
+
+The stages of the day, each played again on the same 48 worlds (8 game hours):
+
+| stage | mean score | worlds with citizens at the end | bankrupt | runs |
+|---|---|---|---|---|
+| after the first night (settlers only) | 8.36 | 1 | 8 | `h0-night` |
+| + rise rules (treaties, shopping by ship, tax 64) | 8.22 | 9 | 10 | `h1-rise` |
+| + tax 96, cloth order 80 t, founding fix, weavers stay on | 9.64 | 14 | 8 | `s0-kept` |
+| + paced public buildings, tools offered at 90 | 12.14 | 20 | 4 | `s1-pace-tools90` |
+| + ship buys wood, bricks, tools, food; road for cut-off buildings | 16.20 | 22 | 6 | `s2-ship` |
+
+The rise rules alone did not raise the score on 48 worlds (citizens on nine worlds, but two more dead): what they
+gave only showed once the towns stopped dying of their citizens.
