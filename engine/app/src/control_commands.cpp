@@ -250,6 +250,124 @@ const sim::Ship* own_ship(const sim::World& world, sim::PlayerId player, std::ui
     return nullptr;
 }
 
+/// The sea tile nearest to (x, y), within 80 tiles, that a ship on tile (sx, sy) can sail to: the tiles its path
+/// finding reaches (8 directions, no cut corners), then the one closest to the target.
+std::optional<std::pair<std::int64_t, std::int64_t>> reachable_sea_near(const sim::SeaMap& sea, std::int32_t sx,
+                                                                      std::int32_t sy, std::int32_t x,
+                                                                      std::int32_t y) {
+    const auto w = static_cast<std::int32_t>(sea.width());
+    const auto h = static_cast<std::int32_t>(sea.height());
+    std::vector<std::uint8_t> seen(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0);
+    const auto at = [&](std::int32_t tx, std::int32_t ty) {
+        return static_cast<std::size_t>(ty) * static_cast<std::size_t>(w) + static_cast<std::size_t>(tx);
+    };
+    std::vector<std::pair<std::int32_t, std::int32_t>> queue;
+    for (std::int32_t dy = -3; dy <= 3 && queue.empty(); ++dy) {  // the ship's own tile, or water next to it
+        for (std::int32_t dx = -3; dx <= 3 && queue.empty(); ++dx) {
+            if (sea.sailable(sx + dx, sy + dy)) {
+                queue.emplace_back(sx + dx, sy + dy);
+                seen[at(sx + dx, sy + dy)] = 1;
+            }
+        }
+    }
+    for (std::size_t head = 0; head < queue.size(); ++head) {
+        const auto [cx, cy] = queue[head];
+        for (std::int32_t dy = -1; dy <= 1; ++dy) {
+            for (std::int32_t dx = -1; dx <= 1; ++dx) {
+                const std::int32_t nx = cx + dx;
+                const std::int32_t ny = cy + dy;
+                if ((dx == 0 && dy == 0) || !sea.sailable(nx, ny) || seen[at(nx, ny)] != 0 ||
+                    (dx != 0 && dy != 0 && (!sea.sailable(cx + dx, cy) || !sea.sailable(cx, cy + dy)))) {
+                    continue;
+                }
+                seen[at(nx, ny)] = 1;
+                queue.emplace_back(nx, ny);
+            }
+        }
+    }
+    std::optional<std::pair<std::int64_t, std::int64_t>> best;
+    std::int64_t best_d = 0;
+    for (std::int32_t ty = std::max(0, y - 80); ty <= std::min(h - 1, y + 80); ++ty) {
+        for (std::int32_t tx = std::max(0, x - 80); tx <= std::min(w - 1, x + 80); ++tx) {
+            const std::int64_t d = std::int64_t{tx - x} * (tx - x) + std::int64_t{ty - y} * (ty - y);
+            if (seen[at(tx, ty)] != 0 && (!best || d < best_d)) {
+                best = std::pair{std::int64_t{tx}, std::int64_t{ty}};
+                best_d = d;
+            }
+        }
+    }
+    return best;
+}
+
+/// What a fisher's hut or a stonemason at (x, y) works, counted as the logistics search for it (prepare_area): the
+/// goal tiles inside the circle of its radius (`tiles`) and how many of them its worker reaches (`reached`): over
+/// water for a fisher's boat (shoals that carry fish; surf and river mouths facing the hut's side are closed),
+/// over free land for a stonemason (the quarry tiles of its own city).
+struct WorkReach {
+    std::int32_t tiles = 0;
+    std::int32_t reached = 0;
+};
+
+WorkReach work_in_reach(const sim::World& world, const assets::BuildingTable& buildings,
+                        const assets::FigureTable& figures, std::uint16_t island, const assets::BuildingType& hut,
+                        std::int32_t x, std::int32_t y, std::uint8_t rotation, std::uint8_t city) {
+    const sim::IslandMap& map = world.islands()[island].map;
+    const bool fisher = hut.prod_kind == prod::kFisher;
+    const sim::TilePos origin{x, y};
+    const sim::Catchment area = sim::catchment_of(hut, rotation, origin);
+    const assets::FigureType* worker = figures.get(hut.worker_figure);
+    const std::uint8_t speed = worker != nullptr ? worker->speed_type : 0;
+    sim::PathFinder finder;
+    finder.begin(map, buildings, area, fisher ? sim::WalkClass::Water : sim::WalkClass::Land, speed);
+    WorkReach out;
+    const sim::TilePos corner = finder.window_min();
+    for (std::uint32_t j = 0; j < finder.window_height(); ++j) {
+        for (std::uint32_t i = 0; i < finder.window_width(); ++i) {
+            const sim::TilePos t{corner.x + static_cast<std::int32_t>(i), corner.y + static_cast<std::int32_t>(j)};
+            if (!finder.inside(t) || !map.contains(static_cast<std::uint32_t>(t.x), static_cast<std::uint32_t>(t.y))) {
+                continue;
+            }
+            const sim::MapCell& cell = map.top(static_cast<std::uint32_t>(t.x), static_cast<std::uint32_t>(t.y));
+            const assets::BuildingType* b = cell.empty() ? nullptr : buildings.by_sprite(cell.sprite);
+            if (b == nullptr) {
+                continue;
+            }
+            if (fisher) {
+                if ((b->kind == kind::kSurf || b->kind == kind::kRiverMouth) &&
+                    cell.rotation == ((rotation + 1) & 3U)) {
+                    finder.set(t, sim::PathFinder::Cell::Blocked);
+                } else if (b->kind == kind::kSea && b->prod_kind == prod::kRipe && b->ware == hut.raw_ware) {
+                    finder.set(t, sim::PathFinder::Cell::Goal, 32);
+                    ++out.tiles;
+                }
+            } else if (cell.city == city && b->prod_kind == prod::kQuarry && b->ware == hut.raw_ware) {
+                finder.set(t, sim::PathFinder::Cell::Goal, b->walk_speed[std::min<std::uint8_t>(speed, 3)]);
+                ++out.tiles;
+            }
+        }
+    }
+    if (out.tiles == 0) {
+        return out;
+    }
+    if (fisher) {
+        // The tile in front of the hut leads to the water.
+        static constexpr std::array<sim::TilePos, 4> kFront = {{{0, 1}, {-1, 0}, {0, -1}, {1, 0}}};
+        const sim::TilePos front{area.centre.x + kFront[rotation & 3U].x, area.centre.y + kFront[rotation & 3U].y};
+        if (const auto at = sim::building_at(world, buildings, island, front)) {
+            finder.open_footprint(at->origin, at->width, at->height);
+        }
+    }
+    std::uint32_t w = 1;
+    std::uint32_t h = 1;
+    sim::rotated_size(hut, rotation, w, h);
+    finder.open_footprint(origin, w, h);
+    (void)finder.search(area.centre, [&](sim::TilePos) {
+        ++out.reached;
+        return sim::PathFinder::Answer::Remember;
+    });
+    return out;
+}
+
 /// A road, bridge or square on the island tile: what a house must touch to be connected.
 bool is_road_tile(const sim::IslandMap& map, const assets::BuildingTable& buildings, std::int32_t x, std::int32_t y) {
     if (x < 0 || y < 0 || !map.contains(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y))) {
@@ -518,9 +636,18 @@ void MapViewer::serve_control() {
             ++it;
         }
     }
-    // A few per frame: an agent waits for each answer anyway.
+    // A few per frame: an agent waits for each answer anyway. A game without a window (SDL's dummy video
+    // driver) is not held back to the screen's refresh (Window::present), so its frames pass in no time;
+    // here it waits up to 40 ms for the first command of the frame instead of spinning. Every command still
+    // gets a frame of its own, as with a window: what it ordered is carried out before the next one is read.
+    static const bool headless = [] {
+        const char* driver = SDL_GetCurrentVideoDriver();
+        return driver != nullptr && std::string_view(driver) == "dummy";
+    }();
     for (int n = 0; n < 16; ++n) {
-        const auto request = m_control->next();
+        // Not while an advance in game time or a wait-running is open: those need the frames to pass.
+        const bool wait = headless && n == 0 && !m_control_advance && m_control_run_waits.empty();
+        const auto request = wait ? m_control->next_within(40) : m_control->next();
         if (!request) {
             break;
         }
@@ -706,7 +833,9 @@ std::string MapViewer::control_command(const std::vector<std::string>& args,
         if (m_control_advance) {
             return "error: another advance still waits (one at a time)\n";
         }
-        const char* usage = "error: advance SECONDS [nostop] [until ship ID] (1 to 3600 seconds of game time)\n";
+        const char* usage = "error: advance SECONDS [nostop] [until ship ID] [fast] (1 to 3600 seconds of game "
+                            "time; fast: at once, a game alone)\n";
+        bool fast = false;
         std::int64_t seconds = 0;
         if (!number(args, 1, seconds) || seconds < 1 || seconds > 3600) {
             return usage;
@@ -717,6 +846,8 @@ std::string MapViewer::control_command(const std::vector<std::string>& args,
             std::int64_t id = 0;
             if (args[i] == "nostop") {
                 advance.stop_on_message = false;
+            } else if (args[i] == "fast") {
+                fast = true;
             } else if (args[i] == "until" && i + 2 < args.size() && args[i + 1] == "ship" &&
                        number(args, i + 2, id) && id >= 0) {
                 advance.until_ship = static_cast<std::uint32_t>(id);
@@ -733,6 +864,51 @@ std::string MapViewer::control_command(const std::vector<std::string>& args,
             if (!ship_moving(*ship)) {
                 return fmt("advanced 0.0 s of game time (ship %u is idle)\n", *advance.until_ship) + control_state();
             }
+        }
+        if (fast && m_session) {
+            return "error: advance ... fast is for a game alone\n";
+        }
+        // The game announces its events when it runs a frame, and a paused game runs none: what came up
+        // before this call (also during an earlier fast advance) is announced now, so that it does not end
+        // the wait at once at 0 s. Only a message of the time that passes now ends it early.
+        if (!m_session) {
+            apply_production_events();
+            apply_game_events();
+        }
+        if (fast) {
+            // For games played without a person watching (training, tests): the time passes at once, as fast
+            // as the computer works it out, and the game stays as it was, paused or running.
+            const std::int64_t ticks = seconds * 1000 / sim::Simulation::kTickMs;
+            std::int64_t done = 0;
+            std::string why;
+            const bool was_paused = m_state->simulation.paused();
+            if (was_paused) {
+                control_pause(false);  // a paused game does not tick
+            }
+            m_control_advance = advance;  // the message listener ends the run at a fire, a plague, an attack
+            while (done < ticks && why.empty()) {
+                m_state->simulation.tick();
+                ++done;
+                apply_production_events();
+                apply_game_events();
+                if (!m_control_advance->urgent.empty()) {
+                    why = " (stopped early: " + m_control_advance->urgent + ")";
+                }
+                if (advance.until_ship && done % 20 == 0) {
+                    const sim::Ship* ship = own_ship(m_state->world, m_local_player, *advance.until_ship);
+                    if (ship == nullptr || !ship_moving(*ship)) {
+                        why = fmt(" (ship %u is %s)", *advance.until_ship, ship == nullptr ? "gone" : "idle");
+                    }
+                }
+            }
+            const bool early = !m_control_advance->urgent.empty();
+            m_control_advance.reset();
+            if (was_paused) {
+                control_pause(true);
+            }
+            return fmt("advanced %.1f s of game time%s\n",
+                       static_cast<double>(done * sim::Simulation::kTickMs) / 1000.0, why.c_str()) +
+                   control_state() + (early ? control_events() : std::string());
         }
         advance.was_paused = m_state->simulation.paused();
         m_control_advance = std::move(advance);
@@ -1358,6 +1534,64 @@ std::string MapViewer::control_command(const std::vector<std::string>& args,
                          p.y, p.island, !p.enabled ? "switched off" : (p.working() ? "working" : "idle"),
                          static_cast<long long>(utilisation), tons(p.stock), tons(p.raw));
         }
+        // A quarry is no production building of the game (no state, stock or utilisation of its own): the
+        // stonemasons of its city fetch the stone, so what it needs is a stonemason whose circle holds it.
+        struct Mason {
+            std::uint16_t island;
+            std::uint8_t city;
+            sim::Catchment area;
+        };
+        std::vector<Mason> masons;
+        for (const sim::Production& p : world.productions()) {
+            if (!p.used || !p.enabled || p.island >= world.islands().size() ||
+                !world.islands()[p.island].map.contains(p.x, p.y)) {
+                continue;
+            }
+            const sim::MapCell& top = world.islands()[p.island].map.top(p.x, p.y);
+            const assets::BuildingType* b = top.empty() ? nullptr : m_buildings.by_sprite(top.sprite);
+            if (b != nullptr && top.owner == m_local_player && building_key(b->id) == "stonemason") {
+                masons.push_back(Mason{p.island, top.city,
+                                       sim::catchment_of(*b, top.rotation, sim::TilePos{p.x, p.y})});
+            }
+        }
+        for (std::size_t isl = 0; isl < world.islands().size(); ++isl) {
+            if (only >= 0 && static_cast<std::int64_t>(isl) != only) {
+                continue;
+            }
+            const sim::IslandMap& map = world.islands()[isl].map;
+            for (std::int32_t y = 0; y < static_cast<std::int32_t>(map.height()); ++y) {
+                for (std::int32_t x = 0; x < static_cast<std::int32_t>(map.width()); ++x) {
+                    const sim::MapCell& cell = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+                    const assets::BuildingType* b = cell.empty() ? nullptr : m_buildings.by_sprite(cell.sprite);
+                    if (b == nullptr || b->prod_kind != prod::kQuarry || cell.owner != m_local_player) {
+                        continue;
+                    }
+                    const auto at = sim::building_at(world, m_buildings, static_cast<std::uint16_t>(isl),
+                                                     sim::TilePos{x, y});
+                    if (!at || at->origin.x != x || at->origin.y != y) {
+                        continue;  // one line per quarry, not per tile
+                    }
+                    std::size_t workers = 0;
+                    for (const Mason& m : masons) {
+                        const double dx = x - m.area.centre.x;
+                        const double dy = y - m.area.centre.y;
+                        const double reach = m.area.radius + 0.5;
+                        workers += m.island == isl && m.city == cell.city && dx * dx + dy * dy <= reach * reach ? 1 : 0;
+                    }
+                    ++total;
+                    if (idle_only && workers > 0) {
+                        continue;
+                    }
+                    ++listed;
+                    lines += workers > 0
+                                 ? fmt("%s at %d,%d (%zu): worked by %zu stonemason(s) in reach, no stock of its own\n",
+                                       building_key(b->id).c_str(), x, y, isl, workers)
+                                 : fmt("%s at %d,%d (%zu): no stonemason of its city in reach, nobody fetches its "
+                                       "stone\n",
+                                       building_key(b->id).c_str(), x, y, isl);
+                }
+            }
+        }
         return (filtered ? fmt("%zu buildings, %zu listed\n", total, listed) : out) + lines;
     }
     if (cmd == "trade") {
@@ -1555,8 +1789,9 @@ std::string MapViewer::control_help() const {
            "  ships                         your ships: id, position, cargo, moving or idle\n"
            "  buildings [all]               the buildings you may build now (all: also locked), size, costs\n"
            "  goods                         the names of the goods\n"
-           "  production [ISLAND] [idle]    your production buildings: working or idle, utilisation, stock\n"
-           "                                (idle: only producers off, idle, under 50 % or full)\n"
+           "  production [ISLAND] [idle]    your production buildings: working or idle, utilisation, stock; a\n"
+           "                                quarry has no state: it shows the stonemasons in reach\n"
+           "                                (idle: only producers off, idle, under 50 %, full; quarries without one)\n"
            "  economy ISLAND CITY           per good: stock/room, need per minute, trend, minutes until empty\n"
            "  coverage ISLAND X Y           which of your markets and public buildings reach a 2x2 house at X Y\n"
            "  batch CMD ; CMD ; ...         several commands in one connection, each answer under '### CMD'\n"
@@ -1571,9 +1806,13 @@ std::string MapViewer::control_help() const {
            "  houses ISLAND [problems] [MAX]  every own house: road, market, public buildings in reach, what the\n"
            "                                next class lacks (problems: only houses lacking something; MAX lines)\n"
            "  house-sites ISLAND [MAX]      every free house place with a road at its side and a market in reach\n"
-           "  sites NAME ISLAND [MAX]       the best places on the whole island, scored by what the catchment\n"
-           "                                holds: trees (forester, hunter), meadow (sheep, cattle), water\n"
-           "                                (fisher), free field land (plantations, farms), quarry (stonemason)\n"
+           "  sites NAME ISLAND [MAX] [near X Y [R]]  the best places on the island (MAX up to 200, default 12;\n"
+           "                                near: only within R tiles of X Y, default 12), scored by what the\n"
+           "                                catchment holds: trees (forester, hunter), meadow (sheep, cattle), fish\n"
+           "                                grounds the boat reaches (fisher), free field land (plantations, farms),\n"
+           "                                quarry tiles the worker walks to (stonemason: only such places). Fewer\n"
+           "                                rows than MAX can come back: places keep apart (radius + 1 tiles), so\n"
+           "                                that none shares most of the catchment of a better one\n"
            "  alerts [ISLAND]               everything wrong at once: question marks (with the likely cause),\n"
            "                                fires, full buildings, missing roads, houses without market or the\n"
            "                                next class's public buildings, short supply, full storage, money;\n"
@@ -1588,28 +1827,35 @@ std::string MapViewer::control_help() const {
            "  tax ISLAND CITY CLASS RATE    tax of a class (pioneers|settlers|citizens|merchants|aristocrats or 0-4),\n"
            "                                64..192 (outside: clamped), 128 normal; higher pays more, less satisfied\n"
            "  off|on ISLAND X Y             switch the production building at X Y off (idle) or on\n"
-           "  kontor-sites SHIP ISLAND      where SHIP can found a Kontor (warehouse) on ISLAND\n"
+           "  kontor-sites SHIP ISLAND [MAX]  where SHIP can found a Kontor (warehouse) on ISLAND, the nearest to\n"
+           "                                the ship first (MAX up to 200, default 15)\n"
            "  found SHIP ISLAND X Y         found a city: Kontor from SHIP's cargo at X Y (rotation automatic); the\n"
            "                                answer names the city; a SHIP out of reach sails to the Kontor by itself\n"
            "  find-site NAME ISLAND X Y [R] free places for a building near X Y (radius R, default 8); with sites and\n"
            "                                house-sites: '(short: wood)' = you cannot pay for that place now\n"
            "  build NAME ISLAND X Y [ROT]   one building, X Y its top left tile, ROT 0-3\n"
            "  build NAME ISLAND auto [X Y]  the best place you can pay for (as sites, house-sites; near X Y as\n"
-           "                                find-site), built, with a road to the nearest road unless one touches it\n"
+           "                                find-site), built, with a road to the nearest road unless one touches it;\n"
+           "                                a place whose road cannot be laid is skipped (none left: error, nothing\n"
+           "                                built); the answer says how far from X Y the place is when over 3 tiles\n"
            "  build-many NAME ISLAND X1 Y1 X2 Y2 [ROT]  fill a rectangle (fields, houses, trees)\n"
            "  road ISLAND X1 Y1 X2 Y2       a dirt road along the shortest path\n"
            "  demolish ISLAND X Y [X2 Y2]   tear down the tile's building, or a rectangle (up to 32 x 32; it leaves\n"
            "                                houses and workshops standing unless nothing else is in it)\n"
            "  ship-move SHIP X Y | ship-move SHIP city ISLAND CITY | ship-stop SHIP   (city: sail within reach of\n"
-           "                                that Kontor, yours or a foreign one; X Y on land: the nearest sea tile)\n"
-           "  load SHIP WARE TONS | unload SHIP WARE TONS|all   at a Kontor within 5 tiles (all: every good on board)\n"
+           "                                that Kontor, yours or a foreign one; X Y on land: the nearest sea tile\n"
+           "                                the ship can reach; land is decided by the tile, not the island's box)\n"
+           "  load SHIP WARE TONS | unload SHIP WARE TONS|all   at a Kontor within 5 tiles (all: all on board);\n"
+           "                                natives give goods only for goods: unload what they buy first\n"
            "  trade ISLAND CITY WARE buy|sell|none [TONS] [PRICE]  the Kontor buys from / sells to ships that call\n"
            "                                (the free trader): buy up to TONS, sell above TONS; the answer shows the\n"
            "                                values in force (a PRICE outside the game's range is clamped)\n"
            "  advance SECONDS [nostop] [until ship ID]  pass that much game time and keep the run state; ends\n"
            "                                early at a fire/plague/attack message (nostop: not) or when the ship\n"
            "                                is idle; after 100 s real time at most ('partial': call it again);\n"
-           "                                only its caller waits, other connections are served meanwhile\n"
+           "                                only its caller waits, other connections are served meanwhile;\n"
+           "                                fast (a game alone, nobody watching): the time passes at once, ending\n"
+           "                                early too at a message that comes up during the call (nostop: not)\n"
            "  wait-running [SECONDS]        wait (real time, 100 s at most) until the game runs, e.g. for a referee\n"
            "  events                        the game's messages since the last advance or events\n"
            "  pause | resume | speed 1-8    the game starts paused when --control is given\n"
@@ -1783,24 +2029,32 @@ std::string MapViewer::control_cities(const std::vector<std::string>& args) cons
         if (people == 0 && k > 0 && k <= highest) {
             continue;
         }
-        if (k == highest + 1) {
-            // The class the houses rise to next: what it will want.
-            std::string wants;
-            for (const auto& need : classes[k].needs) {
-                wants += " " + ware_key(need.ware);
-            }
-            out += fmt("next class %s will need:%s (and its public buildings in reach)\n",
-                       class_key(static_cast<std::uint32_t>(k)).c_str(), wants.c_str());
-            break;
-        }
+        // What the class asks for at its tax: so many of its goods fully supplied (the sum of the supply
+        // levels against curve[tax] * share * goods / 128, as satisfaction_of counts it).
+        const std::uint32_t tax = k < c->tax_rate.size() ? c->tax_rate[k] : 128;
+        const std::uint32_t relief = std::min<std::uint32_t>(128, c->satisfaction_bonus >> 5);
+        const double asks = static_cast<double>(sim::tax_curve((128 - relief) * tax / 128)) * classes[k].share / 128.0 /
+                            128.0 * static_cast<double>(classes[k].needs.size());
         std::string needs;
         for (const auto& need : classes[k].needs) {
-            const auto ratio = need.ware < c->supply.size() ? c->supply[need.ware].ratio : 0;
+            // A good nobody asks for yet counts as fully supplied (the game's rule).
+            const auto ratio = need.ware < c->supply.size() ? c->supply[need.ware].ratio : 128;
             needs += fmt(" %s %u%%", ware_key(need.ware).c_str(), ratio * 100U / 128U);
         }
-        out += fmt("%s: %u inhabitants, satisfaction %u (128 content), tax %u, supplied:%s\n",
+        if (k == highest + 1) {
+            // The class the houses rise to next: what it wants, and how content it would be now.
+            out += fmt("next class %s: would be at satisfaction %u of 128 (houses rise at 128, with food at 100%%, its "
+                       "public buildings in reach and the materials in the Kontor); wants %.2f of its %zu goods "
+                       "fully supplied, now:%s\n",
+                       class_key(static_cast<std::uint32_t>(k)).c_str(),
+                       sim::satisfaction_of(*c, classes[k], static_cast<std::uint8_t>(tax)), asks,
+                       classes[k].needs.size(), needs.c_str());
+            break;
+        }
+        out += fmt("%s: %u inhabitants, satisfaction %u (128 content; wants %.2f of its %zu goods fully supplied), "
+                   "tax %u, supplied:%s\n",
                    class_key(static_cast<std::uint32_t>(k)).c_str(), people,
-                   k < c->satisfaction.size() ? c->satisfaction[k] : 0, k < c->tax_rate.size() ? c->tax_rate[k] : 128,
+                   k < c->satisfaction.size() ? c->satisfaction[k] : 0, asks, classes[k].needs.size(), tax,
                    needs.c_str());
     }
     std::string stock;
@@ -2192,6 +2446,10 @@ std::string MapViewer::control_found(const std::vector<std::string>& args) {
     order.ship = ship->id;
     const std::uint32_t kontor = assets::id::kKontor1;
     if (args[0] == "kontor-sites") {
+        std::int64_t shown = 15;
+        if (args.size() > 3 && (!number(args, 3, shown) || shown < 1 || shown > 200 || args.size() > 4)) {
+            return "error: kontor-sites SHIP ISLAND [MAX] (MAX 1 to 200, default 15)\n";
+        }
         const sim::WorldIsland& isl = world.islands()[static_cast<std::size_t>(island)];
         struct Site {
             std::int32_t x, y;
@@ -2219,7 +2477,7 @@ std::string MapViewer::control_found(const std::vector<std::string>& args) {
         std::string out = fmt("%zu Kontor sites on island %lld (world position of tile 0,0: %u,%u); nearest to the "
                               "ship first (x y: result; ship_too_far: sail closer, within 16 tiles):\n",
                               sites.size(), static_cast<long long>(island), isl.x, isl.y);
-        for (std::size_t i = 0; i < sites.size() && i < 15; ++i) {
+        for (std::size_t i = 0; i < sites.size() && i < static_cast<std::size_t>(shown); ++i) {
             out += fmt("  %d %d: %s (world %u,%u)\n", sites[i].x, sites[i].y, sites[i].why.c_str(),
                        isl.x + static_cast<std::uint32_t>(sites[i].x), isl.y + static_cast<std::uint32_t>(sites[i].y));
         }
@@ -2589,11 +2847,27 @@ std::string MapViewer::control_alerts(std::optional<std::uint16_t> only) const {
                 });
                 why = fmt("%d meadow tiles, %d forest tiles in reach: animals need open meadow", meadow, trees);
             } else if (key == "fishers_hut") {
-                why = fmt("%d fish-ground tiles in reach: a fisher needs sea with fish (no inland lake)",
-                          count_kind(map, x, y, w, h, r, [](const assets::BuildingType* t) {
-                              return t != nullptr && t->kind == kind::kSea && t->prod_kind == prod::kRipe &&
-                                     t->ware == assets::ware::kFish;
-                          }));
+                // The same count `sites` scores by: the shoals of the circle that the boat reaches over water.
+                const WorkReach fish =
+                    work_in_reach(world, m_buildings, m_figures, p.island, *b, x, y, top.rotation, top.city);
+                why = fmt("%d fish-ground tiles in reach (%d of them by water): a fisher needs sea with fish (no "
+                          "inland lake)",
+                          fish.tiles, fish.reached);
+            } else if (key == "stonemason") {
+                // The worker walks over free land to the quarry tiles of its own city (logistics).
+                const WorkReach quarry =
+                    work_in_reach(world, m_buildings, m_figures, p.island, *b, x, y, top.rotation, top.city);
+                why = quarry.tiles == 0
+                          ? fmt("no quarry tile of this city in reach (radius %d): build a quarry within %d tiles of "
+                                "it",
+                                r, r)
+                      : quarry.reached == 0
+                          ? fmt("%d quarry tiles in reach (radius %d), but no walkable way over free land to them: "
+                                "clear the land between or build a quarry elsewhere in reach",
+                                quarry.tiles, r)
+                          : fmt("%d of %d quarry tiles in reach (radius %d) can be walked to: its worker is on the "
+                                "way",
+                                quarry.reached, quarry.tiles, r);
             } else if (b->prod_kind == prod::kFarm) {
                 why = fmt("%d fields in reach (radius %d): plant more fields",
                           count_kind(map, x, y, w, h, r, [](const assets::BuildingType* t) {
@@ -2953,31 +3227,25 @@ std::string MapViewer::control_ship_move(const std::vector<std::string>& args) {
             return "error: ship-move SHIP X Y (world tiles)\n";
         }
         const sim::World& world = m_state->world;
+        const sim::SeaMap& sailable = m_state->simulation.fleet().sea();
         const std::uint16_t land = world.cell(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).island;
-        if (land != sim::World::kSea && !control_hides(land)) {
-            // A ship cannot go onto land: the sea tile nearest to the one named (an island is at most 70 wide).
-            std::optional<std::pair<std::int64_t, std::int64_t>> sea;
-            for (std::int64_t ring = 1; ring <= 40 && !sea; ++ring) {
-                for (std::int64_t dy = -ring; dy <= ring && !sea; ++dy) {
-                    for (std::int64_t dx = -ring; dx <= ring && !sea; ++dx) {
-                        const std::int64_t tx = x + dx;
-                        const std::int64_t ty = y + dy;
-                        if (std::max(std::abs(dx), std::abs(dy)) == ring && tx >= 0 && ty >= 0 &&
-                            tx < world.width() && ty < world.height() &&
-                            world.cell(static_cast<std::uint32_t>(tx), static_cast<std::uint32_t>(ty)).island ==
-                                sim::World::kSea) {
-                            sea = std::pair{tx, ty};
-                        }
-                    }
-                }
-            }
+        const sim::Ship* ship = own_ship(world, m_local_player, order.ship);
+        // Land is decided by the tile itself (the rectangle of an island holds bays and lakes of water).
+        if (ship != nullptr && land != sim::World::kSea && !control_hides(land) &&
+            !sailable.sailable(static_cast<std::int32_t>(x), static_cast<std::int32_t>(y))) {
+            // A ship cannot go onto land: the sea tile nearest to the one named that it can sail to.
+            const auto sea = reachable_sea_near(sailable, ship->x, ship->y, static_cast<std::int32_t>(x),
+                                                static_cast<std::int32_t>(y));
             if (!sea) {
-                return fmt("error: %lld,%lld is land (island %u) with no sea within 40 tiles: name a sea tile\n",
-                           static_cast<long long>(x), static_cast<long long>(y), land);
+                return fmt("error: %lld,%lld is land (island %u) and no sea tile within 80 tiles of it is reachable "
+                           "for ship %u: name a sea tile\n",
+                           static_cast<long long>(x), static_cast<long long>(y), land, order.ship);
             }
-            where = fmt("%lld,%lld is land (island %u): sailing to the sea tile nearest to it, %lld,%lld\n",
+            where = fmt("%lld,%lld is land (island %u): sailing to the sea tile nearest to it, %lld,%lld (%.0f tiles "
+                        "away; the nearest one the ship can reach)\n",
                         static_cast<long long>(x), static_cast<long long>(y), land,
-                        static_cast<long long>(sea->first), static_cast<long long>(sea->second));
+                        static_cast<long long>(sea->first), static_cast<long long>(sea->second),
+                        std::hypot(static_cast<double>(sea->first - x), static_cast<double>(sea->second - y)));
             x = sea->first;
             y = sea->second;
         }
@@ -3032,7 +3300,24 @@ std::string MapViewer::control_cargo(const std::vector<std::string>& args, bool 
                           "sells it; within 5 tiles? room? stock? money?)\n";
     if (!all) {
         const std::string line = transfer(*ware, static_cast<std::uint32_t>(amount) * 32U);
-        return line.empty() ? nothing : line;
+        if (!line.empty()) {
+            return line;
+        }
+        // Natives trade goods for goods: what they give costs the goodwill that goods unloaded there earned.
+        const sim::World& world = m_state->world;
+        const sim::Ship* own = to_ship ? own_ship(world, m_local_player, static_cast<std::uint32_t>(id)) : nullptr;
+        const std::uint64_t per_ton = std::max<std::uint32_t>(1, world.goods().price(*ware) * 42U / 128U);
+        for (const sim::City& c : world.cities()) {
+            if (own != nullptr && c.warehouse_x && c.warehouse_y &&
+                world.acts_as(c.owner, sim::FactionBehaviour::Natives) && !control_hides(c.island) &&
+                sim::building_in_reach(world, m_buildings, c.island, *c.warehouse_x, *c.warehouse_y, own->x, own->y) &&
+                (own->owner >= c.goodwill.size() || c.goodwill[own->owner] < per_ton)) {
+                return fmt("error: nothing moved: the natives of island %u city %u trade goods for goods and have no "
+                           "goodwill left for %s: unload goods they buy first (see: cities %u %u)\n",
+                           c.island, c.index, ware_key(*ware).c_str(), c.island, c.index);
+            }
+        }
+        return nothing;
     }
     // Everything on board, one ware at a time (the holds counted before the first order).
     const sim::Ship* ship = own_ship(m_state->world, m_local_player, static_cast<std::uint32_t>(id));
@@ -3316,10 +3601,26 @@ std::string MapViewer::control_sites(const std::vector<std::string>& args,
     std::int64_t island = 0;
     std::int64_t max = 12;
     const auto id = args.size() > 1 ? building_arg(args[1]) : std::nullopt;
+    // [MAX] [near X Y [R]]: only the places within R tiles of X Y (the best score first).
+    std::size_t next = 3;
+    bool near = false;
+    std::int64_t near_x = 0;
+    std::int64_t near_y = 0;
+    std::int64_t near_r = 12;
+    bool args_ok = true;
+    if (args.size() > next && args[next] != "near") {
+        args_ok = number(args, next, max) && max >= 1 && max <= 200;
+        ++next;
+    }
+    if (args_ok && args.size() > next) {
+        near = args[next] == "near" && args.size() >= next + 3 && args.size() <= next + 4 &&
+               number(args, next + 1, near_x) && number(args, next + 2, near_y) &&
+               (args.size() == next + 3 || (number(args, next + 3, near_r) && near_r >= 1 && near_r <= 100));
+        args_ok = near;
+    }
     if (!id || m_buildings.by_id(*id) == nullptr || !number(args, 2, island) || island < 0 ||
-        static_cast<std::size_t>(island) >= world.islands().size() ||
-        (args.size() > 3 && (!number(args, 3, max) || max < 1 || max > 60))) {
-        return "error: sites NAME ISLAND [MAX]\n";
+        static_cast<std::size_t>(island) >= world.islands().size() || !args_ok) {
+        return "error: sites NAME ISLAND [MAX] [near X Y [R]] (MAX 1 to 200, default 12; R 1 to 100, default 12)\n";
     }
     const auto isl = static_cast<std::uint16_t>(island);
     const sim::IslandMap& map = world.islands()[isl].map;
@@ -3352,7 +3653,15 @@ std::string MapViewer::control_sites(const std::vector<std::string>& args,
         }
     }
     const auto r = static_cast<std::int32_t>(std::max<std::uint32_t>(type.radius, 1));
-    const auto value = [&](std::int32_t x, std::int32_t y, std::uint32_t w, std::uint32_t h) {
+    const auto value = [&](std::int32_t x, std::int32_t y, std::uint32_t w, std::uint32_t h, std::uint8_t rotation) {
+        if (score == Score::Water || score == Score::Quarry) {
+            // What the worker really reaches (logistics): fish grounds of the circle over water, quarry tiles of
+            // the city over free land; not every water or rock tile in the square around it.
+            const std::uint8_t city = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).city;
+            return score == Score::Quarry && city == sim::MapCell::kNoCity
+                       ? 0
+                       : work_in_reach(world, m_buildings, m_figures, isl, type, x, y, rotation, city).reached;
+        }
         if (score == Score::Market) {
             std::int32_t best = 1000;
             for (const auto& [mx, my] : markets) {
@@ -3374,15 +3683,11 @@ std::string MapViewer::control_sites(const std::vector<std::string>& args,
                 switch (score) {
                     case Score::Trees: v += t->kind == kind::kForest ? 1 : 0; break;
                     case Score::Meadow: v += t->kind == kind::kGround ? 1 : (t->kind == kind::kForest ? -1 : 0); break;
-                    // Fish grounds only: sea tiles that carry fish (logistics: a fisher's goal), not any
-                    // water (a fisher on an inland lake caught nothing).
-                    case Score::Water:
-                        v += (t->kind == kind::kSea && t->prod_kind == prod::kRipe && t->ware == assets::ware::kFish) ? 1 : 0;
-                        break;
                     case Score::Fields:
                         v += (t->kind == kind::kGround && c.city != sim::MapCell::kNoCity) ? 1 : 0;
                         break;
-                    case Score::Quarry: v += t->prod_kind == prod::kQuarry ? 1 : 0; break;
+                    case Score::Water:
+                    case Score::Quarry:
                     case Score::Market: break;
                 }
             }
@@ -3403,6 +3708,8 @@ std::string MapViewer::control_sites(const std::vector<std::string>& args,
     const int rotations = type.rotate > 0 ? 4 : 1;
     for (std::uint32_t y = 0; y < map.height(); ++y) {
         for (std::uint32_t x = 0; x < map.width(); ++x) {
+            // One rotation per place: the first that fits; for a fisher and a stonemason the one that works most.
+            std::optional<Site> place;
             for (int rot = 0; rot < rotations; ++rot) {
                 order.items = {sim::BuildItem{*id, static_cast<std::int32_t>(x), static_cast<std::int32_t>(y),
                                               static_cast<std::uint8_t>(rot), 0}};
@@ -3417,16 +3724,33 @@ std::string MapViewer::control_sites(const std::vector<std::string>& args,
                 sim::rotated_size(type, static_cast<std::uint8_t>(rot), w, h);
                 const auto sx = static_cast<std::int32_t>(x);
                 const auto sy = static_cast<std::int32_t>(y);
-                sites.push_back(Site{sx, sy, rot, road_beside(map, m_buildings, sx, sy, w, h), value(sx, sy, w, h),
-                                     plan.items.front().refusal});
-                break;  // one rotation per place
+                const Site site{sx, sy, rot, road_beside(map, m_buildings, sx, sy, w, h),
+                                value(sx, sy, w, h, static_cast<std::uint8_t>(rot)), plan.items.front().refusal};
+                if (!place || site.value > place->value) {
+                    place = site;
+                }
+                if (score != Score::Water && score != Score::Quarry) {
+                    break;
+                }
+            }
+            // A stonemason is only offered where it reaches a quarry of its city.
+            if (place && !(score == Score::Quarry && place->value <= 0)) {
+                sites.push_back(*place);
             }
         }
+    }
+    if (near) {
+        sites.erase(std::remove_if(sites.begin(), sites.end(),
+                                   [&](const Site& s) {
+                                       return std::max<std::int64_t>(std::abs(s.x - near_x), std::abs(s.y - near_y)) >
+                                              near_r;
+                                   }),
+                    sites.end());
     }
     std::stable_sort(sites.begin(), sites.end(), [](const Site& a, const Site& b) {
         return a.value != b.value ? a.value > b.value : a.road > b.road;
     });
-    // Spread out: no two places of the list share most of their catchment.
+    // Spread out: no two places of the list share most of their catchment (so fewer rows than MAX can come back).
     std::vector<Site> picked;
     const std::int32_t spread = score == Score::Market ? 2 : std::max<std::int32_t>(2, r + 1);
     for (const Site& s : sites) {
@@ -3440,12 +3764,25 @@ std::string MapViewer::control_sites(const std::vector<std::string>& args,
         }
     }
     static constexpr std::array<const char*, 6> kScore = {"trees", "meadow", "water", "free field land", "quarry tiles",
-                                                          "minus distance to a market"};
-    std::string out = fmt("%s fits at %zu places on island %u%s; the best by %s in reach (radius %d) (x y rotation "
-                          "road score):\n",
+                                                          "nearness to your nearest market or Kontor"};
+    // The score of a place: what the catchment holds, or for any other building minus the tiles to the nearest
+    // market or Kontor (so -3 is nearer than -14).
+    const std::string by = score == Score::Market
+                               ? fmt("%s (score: minus the distance in tiles, the higher the nearer)",
+                                     kScore[static_cast<std::size_t>(score)])
+                               : fmt("%s in reach (radius %d)", kScore[static_cast<std::size_t>(score)], r);
+    std::string out = fmt("%s fits at %zu places on island %u%s%s; the best by %s (x y rotation road score):\n",
                           key.c_str(), sites.size(), isl,
+                          near ? fmt(" within %lld tiles of %lld,%lld", static_cast<long long>(near_r),
+                                     static_cast<long long>(near_x), static_cast<long long>(near_y))
+                                     .c_str()
+                               : "",
                           no_city ? " (you have no city there yet: where it would fit on land of yours)" : "",
-                          kScore[static_cast<std::size_t>(score)], r);
+                          by.c_str());
+    if (score == Score::Quarry && sites.empty()) {
+        out += "  none: no free place from which a stonemason walks over free land to a quarry tile of its city "
+               "(slopes, rock, houses and forest block the walk): build a quarry beside free land, or clear land\n";
+    }
     for (const Site& s : picked) {
         if (found != nullptr) {
             found->push_back(ControlSite{s.x, s.y, static_cast<std::uint8_t>(s.rotation), s.refusal});
@@ -3565,6 +3902,34 @@ std::string MapViewer::control_build_auto(const std::vector<std::string>& args) 
         ranked.push_back(Ranked{rank, s});
     }
     std::stable_sort(ranked.begin(), ranked.end(), [](const Ranked& a, const Ranked& b) { return a.rank < b.rank; });
+    // Whether the road can be laid once the building stands, tried on a copy of the game (as `control_dry_run`
+    // does): the way found on the free land can lead over the footprint itself. In a shared game the check
+    // stays with the plan on the free land.
+    const auto links_after_build = [&](const ControlSite& s, std::uint32_t sw, std::uint32_t sh) {
+        if (m_session) {
+            return true;
+        }
+        std::unique_ptr<GameState> real = std::move(m_state);
+        m_state = std::make_unique<GameState>(sim::World(real->world), m_buildings, m_figures,
+                                              real->simulation.rules());
+        bool linked = false;
+        try {
+            sim::BuildOrder trial;
+            trial.player = m_local_player;
+            trial.island = isl;
+            trial.items = {sim::BuildItem{*id, s.x, s.y, s.rotation, 0}};
+            const sim::CommandResult built = control_execute(trial);
+            if (built.build && built.build->placed > 0) {
+                const auto way = control_link_road(isl, s.x, s.y, sw, sh, kRoadReach, true, false);
+                linked = way && way->placed == way->wanted;
+            }
+        } catch (...) {
+            m_state = std::move(real);
+            throw;
+        }
+        m_state = std::move(real);
+        return linked;
+    };
     auto best = sites.end();
     std::size_t tried = 0;
     for (const Ranked& r : ranked) {
@@ -3575,7 +3940,8 @@ std::string MapViewer::control_build_auto(const std::vector<std::string>& args) 
         std::uint32_t sh = type.size_y;
         sim::rotated_size(type, r.site->rotation, sw, sh);
         if (road_beside(ground, m_buildings, r.site->x, r.site->y, sw, sh) ||
-            control_link_road(isl, r.site->x, r.site->y, sw, sh, kRoadReach, true, true)) {
+            (control_link_road(isl, r.site->x, r.site->y, sw, sh, kRoadReach, true, true) &&
+             links_after_build(*r.site, sw, sh))) {
             best = r.site;
             break;
         }
@@ -3605,8 +3971,13 @@ std::string MapViewer::control_build_auto(const std::vector<std::string>& args) 
     if (!result.build) {
         return "error: refused (the game did not accept the order: is your player still in the game?)\n";
     }
-    std::string out = fmt("%s at %d,%d rotation %u: ", building_key(*id).c_str(), best->x, best->y,
-                          static_cast<unsigned>(best->rotation)) +
+    const std::int64_t away = near ? std::max(std::abs(best->x - near_x), std::abs(best->y - near_y)) : 0;
+    std::string out = fmt("%s at %d,%d rotation %u%s: ", building_key(*id).c_str(), best->x, best->y,
+                          static_cast<unsigned>(best->rotation),
+                          away > 3 ? fmt(" (%lld tiles from %lld,%lld)", static_cast<long long>(away),
+                                         static_cast<long long>(near_x), static_cast<long long>(near_y))
+                                         .c_str()
+                                   : "") +
                       plan_text(*result.build);
     if (result.build->placed == 0) {
         return "error: " + out;

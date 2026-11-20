@@ -204,6 +204,16 @@ std::shared_ptr<ControlServer::Request> ControlServer::next() {
     return r;
 }
 
+std::shared_ptr<ControlServer::Request> ControlServer::next_within(std::uint32_t ms) {
+    std::unique_lock lock(m_mutex);
+    if (!m_arrived.wait_for(lock, std::chrono::milliseconds(ms), [this] { return !m_waiting.empty(); })) {
+        return nullptr;
+    }
+    auto r = std::move(m_waiting.front());
+    m_waiting.pop_front();
+    return r;
+}
+
 void ControlServer::run() {
     const auto listener = static_cast<Socket>(m_socket);
     while (!m_stopping) {
@@ -248,6 +258,7 @@ void ControlServer::serve(std::intptr_t socket) {
             const std::lock_guard lock(m_mutex);
             m_waiting.push_back(request);
         }
+        m_arrived.notify_one();
         const auto text = request->wait(m_stopping);
         write_all(client, text ? *text : std::string("error: the game ended\n"));
     } else if (bad) {

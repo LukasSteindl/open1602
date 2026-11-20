@@ -95,7 +95,11 @@ core::Status Window::make_renderer() {
     if (m_renderer == nullptr) {
         return sdl_error("SDL_CreateRenderer");
     }
-    if (m_vsync) {
+    // Without a screen (SDL's dummy video driver: a game played through the control port) there is nothing
+    // to wait for; SDL would otherwise hold every frame back to a refresh it makes up.
+    const char* driver = SDL_GetCurrentVideoDriver();
+    const bool headless = driver != nullptr && std::string_view(driver) == "dummy";
+    if (m_vsync && !headless) {
         SDL_SetRenderVSync(m_renderer, 1);  // not fatal if unsupported
     }
     return core::Ok{};
@@ -263,6 +267,14 @@ void Window::present() {
     if (!m_vsync) {
         return;
     }
+    // No screen, nothing to wait for (SDL's dummy video driver: a game played through the control port).
+    static const bool headless = [] {
+        const char* driver = SDL_GetCurrentVideoDriver();
+        return driver != nullptr && std::string_view(driver) == "dummy";
+    }();
+    if (headless) {
+        return;
+    }
     float hz = 0.0F;
     if (const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(m_window)); mode != nullptr) {
         hz = mode->refresh_rate;
@@ -289,8 +301,10 @@ std::uint64_t frame_hold_ns(std::uint64_t since_last_ns, float refresh_hz) noexc
 
 void Window::set_vsync(bool on) {
     m_vsync = on;
+    const char* driver = SDL_GetCurrentVideoDriver();
+    const bool headless = driver != nullptr && std::string_view(driver) == "dummy";
     if (m_renderer != nullptr) {
-        SDL_SetRenderVSync(m_renderer, on ? 1 : 0);
+        SDL_SetRenderVSync(m_renderer, on && !headless ? 1 : 0);
     }
 }
 

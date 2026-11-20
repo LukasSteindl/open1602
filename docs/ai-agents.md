@@ -35,6 +35,11 @@ bin\o1602-ctl.exe --port 7602 help                # every command
 bin\o1602-ctl.exe --port 7602 state               # time, money, balance, cities, ships
 ```
 
+A game started without a window (`SDL_VIDEODRIVER=dummy`) draws nothing unless a screenshot is asked
+for and answers a command within a millisecond; with `advance N fast` eight game hours of a scripted
+agent take about half a minute. A client on Windows should connect without a timeout (a timed
+connect waits for the next 15 ms tick of the system timer) and set the timeout for the answer only.
+
 - **Protocol.** One TCP connection carries one line, the command. The answer comes back as text
   and then the connection closes. The port listens on `127.0.0.1` only. The game's own thread
   carries out the commands, once per frame. The network thread only passes lines in and answers
@@ -52,7 +57,9 @@ bin\o1602-ctl.exe --port 7602 state               # time, money, balance, cities
   and leaves the game as it was before, paused or running. It ends early at an urgent message
   (fire, plague, attack, eruption) unless `nostop` is given, and `advance N until ship ID` also
   ends when that ship has arrived. It answers after 100 s of real time at the latest, with a
-  first line that says the wait was partial. `pause`, `resume` and `speed 1-8` work as in the game.
+  first line that says the wait was partial. `advance N fast` (a game alone, nobody watching) lets the
+  time pass at once; it ends early at an urgent message too, but only at one that comes up during the
+  call, and its first line says which. Messages of the time before the call never end it. `pause`, `resume` and `speed 1-8` work as in the game.
 - **Messages.** The game's messages come with the `advance` answer, or from `events`; `state`
   says when new ones wait. Each has the text the game shows and the place it happened.
 - **`o1602-ctl`** takes the port from `--port N`, else from `O1602_CONTROL_PORT`, else 7602. Exit
@@ -67,11 +74,11 @@ bin\o1602-ctl.exe --port 7602 state               # time, money, balance, cities
 
 | Group | Commands |
 |---|---|
-| Look | `state`, `islands [mine]`, `map`, `cities`, `ships`, `buildings`, `goods`, `production [ISLAND] [idle]`, `houses ISLAND [problems]`, `coverage`, `threats`, `units`, `screenshot` |
-| Find places | `kontor-sites`, `find-site`, `sites` (scored by what the catchment holds), `house-sites` |
+| Look | `state`, `islands [mine]`, `map`, `cities` (with `ISLAND CITY`: stock, classes, and for every class how many of its goods it wants fully supplied at its tax; for the class the houses rise to next, how content it would be now: houses rise at 128), `ships`, `buildings`, `goods`, `production [ISLAND] [idle]` (quarries too: a quarry has no state, it shows the stonemasons in reach), `houses ISLAND [problems]`, `coverage`, `threats`, `units`, `screenshot` |
+| Find places | `kontor-sites SHIP ISLAND [MAX]` (up to 200, nearest to the ship first), `find-site`, `sites NAME ISLAND [MAX] [near X Y [R]]` (scored by what the catchment holds: the fish grounds a fisher's boat reaches, the quarry tiles a stonemason walks to; MAX up to 200; places keep apart, so fewer rows than MAX can come back), `house-sites` |
 | Diagnose | `alerts` (most urgent first: money, fire, plague, short supply, then question marks with their likely cause, missing roads …), `economy ISLAND CITY` (per good: stock, need, trend, minutes until empty), `forecast SECONDS` (the game run ahead on a copy: money, balance, residents and what runs out), `unconnected`, `events` |
-| Build | `found`, `build`, `build NAME ISLAND auto` (best place, with a road), `build-many`, `road` (dirt or stone), `fix-roads`, `demolish` (a tile or a rectangle), `off`, `on` |
-| Ships and trade | `ship-move` (to a tile or to a city's Kontor), `ship-stop`, `load`, `unload` (a good or `all`), `route` (trade routes), `trade` (Kontor offers), `explore` |
+| Build | `found`, `build`, `build NAME ISLAND auto [X Y]` (best place, with a road; a place whose road cannot be laid is skipped, and the answer says how far from X Y it is when over 3 tiles), `build-many`, `road` (dirt or stone), `fix-roads`, `demolish` (a tile or a rectangle), `off`, `on` |
+| Ships and trade | `ship-move` (to a tile or to a city's Kontor; a land tile is decided by the tile itself, and the ship goes to the nearest sea tile it can reach), `ship-stop`, `load`, `unload` (a good or `all`; natives give goods only for goods, so unload what they buy first), `route` (trade routes), `trade` (Kontor offers), `explore` |
 | Economy | `tax` |
 | Military | `shipyard`, `recruit`, `arm`, `attack`, `release`, `units-go`, `units-attack`, `board`, `units-land` |
 | Diplomacy | `diplomacy`, `tribute`, `gesture`, `chat` |

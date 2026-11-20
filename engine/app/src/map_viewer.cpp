@@ -1486,6 +1486,19 @@ const ZoomGraphics* MapViewer::graphics() const {
 }
 
 void MapViewer::render() {
+    // A game without a window (SDL's dummy video driver: played through the control port) draws for nobody:
+    // nothing is drawn unless a screenshot was asked for. A frame then takes a fraction of a millisecond
+    // instead of about 19 ms of software rendering, and a command's answer comes that much sooner.
+    static const bool headless = [] {
+        const char* driver = SDL_GetCurrentVideoDriver();
+        return driver != nullptr && std::string_view(driver) == "dummy";
+    }();
+    if (headless && !m_screenshot) {
+        if (m_hud) {
+            m_hud->next_frame();
+        }
+        return;
+    }
     SDL_Renderer* r = m_window->sdl_renderer();
     SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
     SDL_RenderClear(r);

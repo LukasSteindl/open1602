@@ -49,6 +49,9 @@ public:
 
     /// The next command that came in, if any (the game's thread, once per frame).
     std::shared_ptr<Request> next();
+    /// The next command, waiting up to `ms` for one to come in (a game without a window: an agent sends
+    /// its next command as soon as it has the answer, so the game need not draw a frame in between).
+    std::shared_ptr<Request> next_within(std::uint32_t ms);
     [[nodiscard]] std::uint16_t port() const noexcept { return m_port; }
 
 private:
@@ -62,6 +65,7 @@ private:
     std::atomic<bool> m_stopping{false};
     std::mutex m_mutex;
     std::deque<std::shared_ptr<Request>> m_waiting;
+    std::condition_variable m_arrived;  ///< a command was put into m_waiting
     std::thread m_thread;
     /// The connections being served, each in its thread (touched by the accepting thread only).
     struct Client {
