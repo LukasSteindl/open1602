@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -74,7 +75,7 @@ def ledger(name: str, top: int = 6) -> str:
             hours.setdefault(stage, {})[what] = hours.setdefault(stage, {}).get(what, 0.0) + seconds / 3600
     lines = [f"{name}: {len(results)} games"]
     steps = ("100 settlers", "tavern", "school", "citizens", "150 citizens", "church", "bathhouse", "merchants",
-             "college", "theatre", "aristocrats", "colony", "colony goods", "ship lost")
+             "college", "theatre", "aristocrats", "colony", "colony goods", "ship lost", "bakery", "bread line")
     for step in steps:
         at = sorted(int(t.split(":")[0]) * 60 + int(t.split(":")[1]) for r in results
                     for t in [(r.get("marks") or {}).get(step)] if t)
@@ -107,6 +108,15 @@ def ledger(name: str, top: int = 6) -> str:
             waits[last.split(",")[0]] = waits.get(last.split(",")[0], 0) + 1
     if waits:
         lines.append("  the colony at the end: " + "; ".join(
+            f"{n} worlds: {what}" for what, n in sorted(waits.items(), key=lambda kv: -kv[1])))
+    waits = {}
+    for r in results:
+        last = ((r.get("timeline") or [{}])[-1]).get("bread")
+        if last:
+            key = re.sub(r"\d+(\.\d+)?", "N", last)
+            waits[key] = waits.get(key, 0) + 1
+    if waits:
+        lines.append("  the bread at the end: " + "; ".join(
             f"{n} worlds: {what}" for what, n in sorted(waits.items(), key=lambda kv: -kv[1])))
     # the gold a minute by kind, for towns of settlers and for towns with citizens or more
     for label, pick in (("settlers at most", lambda t: t.get("settlers", 0) > 0 and t.get("citizens", 0) + t.get("merchants", 0) == 0),

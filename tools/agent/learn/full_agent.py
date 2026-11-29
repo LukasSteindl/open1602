@@ -109,9 +109,22 @@ PARAMS: dict[str, tuple[float, float, float, bool]] = {
                                                # which is half the base price or less
     "ess_floor": (0, 2000, 0, True),           # fishers, foresters, sheep farms and weaving huts are built while the
                                                # purse holds more than this (0: only above min_money, like the rest)
-    "grain": (0, 3, 0, True),                  # bread lines at most (0: none): a line is four grain farms with their
+    "grain": (0, 3, 3, True),                  # bread lines at most (0: none): a line is four grain farms with their
                                                # fields, two mills and a bakery, 3.2 t of food a minute for 35 gold;
                                                # from 75 settlers, when the fishers do not feed the town
+    "bread_plan": (0, 1, 1, True),             # 1 (with grain and land_plan): the bread line as a whole. A grain farm
+                                               # sows its own twelve fields (reach 1, forest or not) and wants a road
+                                               # at its side; the old rule built two farms and a mill, never the
+                                               # bakery, and fishers beside them. Now: lines by the food the town
+                                               # uses beyond what its fishers give (they work at half speed
+                                               # everywhere), the land of four farms set aside close together, the
+                                               # line built in the order farm, farm, mill, bakery, farm, farm, mill
+                                               # without waiting for what is being saved for, and no more fishers by
+                                               # the number of residents once a line is wanted
+    "bread_ahead": (0, 1, 0, True),            # bread_plan, 1: once the lines wanted stand, the land of the next
+                                               # one is set aside as well
+    "bread_gap": (0.2, 1.5, 0.6, False),       # bread_plan: a line is wanted when the town uses this share of a
+                                               # bakery's 3.16 t a minute more than its fishers and butchers give
     "own_tools": (0, 1, 0, True),              # 1: from 120 settlers an ore mine, a smelter and a toolmaker are built
                                                # (1,350 gold, 16 t tools, 23 t wood, 14 t bricks; 110 gold a minute
                                                # for about 2.5 t of tools; bought tools cost 90 to 140 a ton and
@@ -183,6 +196,11 @@ PARAMS: dict[str, tuple[float, float, float, bool]] = {
                                                # settlers' houses out of reach of school or tavern
     "col_hold": (0, 1, 0, True),               # 1: while the colony's cargo is short of wood or tools nothing else
                                                # takes them (fifteen minutes, then as long a rest)
+    "col_work": (0, 1, 1, True),               # 1 (with colony): the colony also makes what needs a workshop there:
+                                               # tobacco goods where the home grows no tobacco, and cloth from
+                                               # cotton once 200 citizens unlock the plantation and the weaving
+                                               # mill. One workshop for every two plantations, built from the
+                                               # colony's stock like them; the ship fetches the finished goods
     "colony": (0, 1, 1, True),                 # 1: what the home island does not grow at all (wine for alcohol,
                                                # spices, cocoa) is grown on a second island of the player's own. From
                                                # 120 settlers, with a stonemason, 3,000 gold, a balance of +100 and
@@ -194,7 +212,7 @@ PARAMS: dict[str, tuple[float, float, float, bool]] = {
                                                # Kontor and their fields, two more once those work. The ship fetches
                                                # the goods when 8 t wait and brings what the next plantation lacks;
                                                # islands of unknown crops are explored when it has no shopping to
-                                               # do. No workshop there yet: no tobacco goods, no cotton. Kept on
+                                               # do. What needs a workshop there: col_work. Colonies are kept on
                                                # Lukas's word (2026-11-29): spices are grown, not bought
     "fell_safe": (0, 1, 1, True),              # 1: before trees are felled (for a new plantation's fields, on a sheep
                                                # farm's meadow) the map is read anew. The demolish tool pulls down
@@ -302,10 +320,13 @@ CHAINS: dict[str, list[tuple[str, str, str | None, str]]] = {
 # plantation -> its field
 FIELD_OF: dict[str, str] = {o[0]: o[1] for opts in CHAINS.values() for o in opts}
 
-# colony: the goods a second island gives without a workshop: good -> (plantation, field, crop in the island's list)
-COLONY: dict[str, tuple[str, str, str]] = {
-    "alcohol": ("winery", "vines", "wine"), "spices": ("spice_plantation", "spice_field", "spices"),
-    "cocoa": ("cocoa_plantation", "cocoa_field", "cocoa")}
+# colony: the goods a second island gives: good -> (plantation, field, crop in the island's list, workshop or None)
+COLONY: dict[str, tuple[str, str, str, str | None]] = {
+    "alcohol": ("winery", "vines", "wine", None), "spices": ("spice_plantation", "spice_field", "spices", None),
+    "cocoa": ("cocoa_plantation", "cocoa_field", "cocoa", None),
+    "tobacco_goods": ("tobacco_plantation", "tobacco_field", "tobacco", "tobacco_products"),
+    "cloth": ("cotton_plantation", "cotton_field", "cotton", "weaving_mill")}
+FIELD_OF.update({v[0]: v[1] for v in COLONY.values()})
 
 
 # exact_farms: the buildings that live on the land in their reach (meadow, fields, forest)
@@ -316,6 +337,8 @@ FIELD_FARMS = ("winery", "sugarcane_plantation", "tobacco_plantation", "spice_pl
                "cotton_plantation", "grain_farm")
 # ess_floor: what a town lives on (food, cloth, wood)
 ESSENTIAL = ("fishers_hut", "forester", "sheep_farm", "weaving_hut")
+# bread_plan: a bread line's buildings
+BREAD = ("grain_farm", "grain_mill", "bakery")
 # own_tools: the chain, in the order it is built
 TOOL_CHAIN = ("ore_mine", "ore_smelter", "toolmaker")
 # save_up: the buildings wood and tools are saved for
@@ -589,6 +612,10 @@ class Agent:
         self.no_ore = False
         self.tools_try = 0
         self.last_grain = -999
+        self.bread_lines = 0              # bread_plan: the lines the town's food asks for
+        self.bread_begun = False          # bread_plan: a line is begun and not finished (want() lets it pass)
+        self.bread_stuck = False          # bread_plan: no place for the next grain farm
+        self.bread_wait = ""              # bread_plan: what the bread waits for (for the timeline)
         self.guard_of: dict[tuple[int, int], tuple[int, int]] = {}   # zone_guard: tile of field land -> its farm
         self.col: dict | None = None      # colony: the second island once its Kontor stands
         self.col_bad: set[int] = set()    # islands where founding failed
@@ -1497,8 +1524,11 @@ class Agent:
         people = c["people"]
         up = sum(people.get(k, 0) for k in ("settlers", "citizens", "merchants", "aristocrats"))
         top = sum(people.get(k, 0) for k in ("citizens", "merchants", "aristocrats"))
-        return [good for good, least in (("alcohol", up >= 120), ("spices", up >= 120), ("cocoa", top > 150))
-                if least and not any(o[3] in self.home_crops for o in CHAINS[good])]
+        work = bool(self.p["col_work"])
+        return [good for good, least in (("alcohol", up >= 120), ("tobacco_goods", work and up >= 120),
+                                         ("spices", up >= 120), ("cocoa", top > 150), ("cloth", work and top >= 200))
+                if least and COLONY[good][2] not in self.home_crops
+                and not any(o[3] in self.home_crops for o in CHAINS.get(good, []))]
 
     def col_islands(self, wanted: list[str]) -> tuple[list, list]:
         """colony: (the islands that grow what is wanted, the best first, as (worth, island, x, y, crops) with the
@@ -1682,7 +1712,7 @@ class Agent:
             if m[1] in FIELD_OF and now - col["replanted"].get(pos, -999) > 600 and col["rows"]:
                 col["replanted"][pos] = now
                 orders.extend(o for o in field_orders(i, col["rows"], FIELD_OF[m[1]], pos[0], pos[1]))
-        for good, (plant, _, _) in COLONY.items():
+        for good, (plant, _, _, _) in COLONY.items():
             full = col["stock"].get(good, 0) >= 27
             if full != col.setdefault("off", {}).get(good, False) and (full or col["stock"].get(good, 0) <= 15):
                 col["off"][good] = full
@@ -1690,12 +1720,31 @@ class Agent:
         col["lacks"] = {}
         wanted = [g_ for g_ in self.col_goods(c) if COLONY[g_][2] in col["crops"]]
         if wanted and not any(o.startswith(("build", "demolish")) for o in orders) and now - col["built_at"] > 120:
+            # a workshop for every two plantations of a good that needs one comes before the next plantation
+            work = next((COLONY[g_][3] for g_ in wanted if COLONY[g_][3] and have.get(COLONY[g_][0])
+                         and len(have.get(COLONY[g_][3], [])) < math.ceil(len(have[COLONY[g_][0]]) / 2)), None)
+            if work:
+                gold, tools, wood, bricks = COST[work]
+                lacks = {k: int(math.ceil(v)) + 2 for k, v in (("tools", tools), ("wood", wood), ("bricks", bricks))
+                         if col["stock"].get(k, 0) < v}
+                if lacks:
+                    col["lacks"] = lacks
+                elif self.budget["gold"] >= gold:
+                    served = [(x, y) for x, y, _ in have[next(v[0] for v in COLONY.values() if v[3] == work)]]
+                    cmd = self.col_work_place(work, served, [(x, y) for _, x, y in plants])
+                    if cmd:
+                        orders.append(cmd)
+                        self.budget["gold"] -= gold
+                        col["built_at"] = now
+                wanted = []   # nothing else this round
+        if wanted and not any(o.startswith(("build", "demolish")) for o in orders) and now - col["built_at"] > 120:
             good = min(wanted, key=lambda g_: len(have.get(COLONY[g_][0], [])))
             plant = COLONY[good][0]
             mine = have.get(plant, [])
             # as many as the home's use of the good asks for (a fifth more, at 60% of full speed), two at first,
             # six at most; more than two only once those that stand work
-            limit = min(6, max(2, math.ceil(1.2 * c["need"].get(good, 0.0) / (rate_of(plant) * 0.6))))
+            raw = 2.0 if COLONY[good][3] else 1.0   # a workshop takes two tons for one
+            limit = min(6, max(2, math.ceil(1.2 * raw * c["need"].get(good, 0.0) / (rate_of(plant) * 0.6))))
             if len(mine) >= 2 and sum(q[2] for q in mine) / len(mine) < 40:
                 limit = len(mine)
             gold, tools, wood, bricks = COST[plant]
@@ -1723,6 +1772,31 @@ class Agent:
                 for o, v in answers.items():
                     if not o.startswith("demolish"):
                         self.say(f"  colony: {o} -> {first_line(v)[:100]}")
+
+    def col_work_place(self, work: str, served: list[tuple[int, int]], taken: list[tuple[int, int]]) -> str | None:
+        """col_work: the order for a workshop of the colony: the nearest place to the plantations it works for,
+        towards the Kontor, that is no plantation's field land, with a road over the colony's own land."""
+        col, i = self.col, self.col["isl"]
+        rows = parse_map(self.g.ctl(f"map {i}")) or col["rows"]
+        col["rows"] = rows
+        fields = {(tx, ty) for px, py in taken for ty in range(py - 2, py + 4) for tx in range(px - 2, px + 4)}
+        kx, ky = col["kontor"]
+        px, py = min(served, key=lambda q: apart(q, (kx, ky)))
+        far = max(abs(kx - px), abs(ky - py), 1)
+        tx, ty = px + round(4 * (kx - px) / far), py + round(4 * (ky - py) / far)
+        w, h = DATA["buildings"][work]["size"]
+        for x, y, rot, _ in re.findall(r"^\s+(\d+) (\d+) (\d+) (road|no-road)\s*$",
+                                       self.g.ctl(f"find-site {work} {i} {tx} {ty} 10"), re.M):
+            x, y, rot = int(x), int(y), int(rot)
+            fw, fh = (h, w) if rot % 2 else (w, h)
+            if any((x + dx, y + dy) in fields for dx in range(fw) for dy in range(fh)):
+                continue
+            path = way(rows, x, y, fw, fh, fields, ":T")
+            if path is not None:
+                return f"build {work} {i} {x} {y} {rot}" + (" ; " + road_pieces(i, path) if path else "")
+        self.say(f"  colony: no place for {work} near {(tx, ty)}")
+        col["built_at"] = self.now + 480
+        return None
 
     def col_place(self, plant: str, taken: list[tuple[int, int]]) -> str | None:
         """colony: the order for the next plantation: the place with the most ground for fields in its reach, six
@@ -1977,8 +2051,138 @@ class Agent:
                     zone.append(spot)
                     taken.append(spot)
                     self.say(f"  land set aside for {opt[0]} at {spot} ({self.field_room(x[0], x[1])} tiles for fields)")
+        if p["bread_plan"] and p["grain"] and settlers_up >= 60 and self.home_crops.get("grain"):
+            self.plan_bread(c)
         if p["sheep_zone"]:
             self.plan_sheep(c)
+
+    def plan_bread(self, c: dict) -> None:
+        """bread_plan: keep the land of the next bread line's grain farms free (called by plan_land): places close
+        together, each with the twelve tiles round the farm, a lane apart from each other and from other fields."""
+        have = c["have"]
+        farms = [(f[0], f[1]) for f in have.get("grain_farm", [])]
+        zone = self.plan_sites.setdefault("bread", [])
+        zone[:] = [z for z in zone if all(apart(z, f) > 1 for f in farms) and self.plan_tried.get(z, 0) < 2]
+        lines = max(1, self.bread_lines)
+        if self.p["bread_ahead"] and len(farms) >= 4 * lines and len(have.get("bakery", [])) >= lines:
+            lines = min(lines + 1, int(self.p["grain"]))   # those wanted stand: the land of the next one
+        want_n = 4 * lines - len(farms)
+        if len(zone) >= want_n:
+            return
+        fields = [z for good, zs in self.plan_sites.items() if good not in ("cloth", "bread") for z in zs] + \
+            [(q[0], q[1]) for name in FIELD_FARMS if name != "grain_farm" for q in have.get(name, [])]
+        meadows = list(self.plan_sites.get("cloth", [])) + \
+            [(f[0], f[1]) for k in ("sheep_farm", "cattle_farm") for f in have.get(k, [])]
+        room = self.farm_room
+        found = [(x, y) for x, y, _ in self.places(self.g.ctl(f"sites grain_farm {self.island} 120"))
+                 if room(x, y) >= 11 and self.near_road(x, y, 19)
+                 and any(apart((x, y), m) <= 13 for m in self.market_pos)
+                 and all(apart((x, y), m) >= 4 for m in self.market_pos)
+                 and all(apart((x, y), z) >= 6 for z in fields) and all(apart((x, y), z) >= 7 for z in meadows)]
+        while len(zone) < want_n:
+            taken = farms + zone
+            free = [q for q in found if all(apart(q, t) >= 5 for t in taken)]
+            if not free:
+                break
+            if taken:   # the next one beside those that stand or are set aside: a mill reaches its two farms
+                spot = min(free, key=lambda q: (min(apart(q, t) for t in taken), -room(*q)))
+            else:       # the first one where most others fit round it
+                spot = max(free, key=lambda q: sum(1 for o in free if 5 <= apart(q, o) <= 10))
+            zone.append(spot)
+            self.say(f"  land set aside for a grain farm at {spot}")
+
+    def farm_room(self, x: int, y: int) -> int:
+        """bread_plan: the tiles round a grain farm at (x, y) that carry its fields: free ground and forest (the farm
+        sows over both). 12 at most; ten fields are full speed."""
+        return sum(1 for ty in range(y - 1, y + 3) for tx in range(x - 1, x + 3)
+                   if not (x <= tx <= x + 1 and y <= ty <= y + 1) and tile(self.rows, tx, ty) in ".:tT")
+
+    def reach_free(self, x: int, y: int, r: int = 1) -> bool:
+        """zone_guard: is the reach r of a 2x2 farm at (x, y) no other farm's field land?"""
+        return all(self.guard_of.get((tx, ty), (x, y)) == (x, y)
+                   for ty in range(y - r, y + 2 + r) for tx in range(x - r, x + 2 + r))
+
+    def bread_round(self, c: dict, near_market) -> None:
+        """bread_plan: how many bread lines the town's food asks for, and the next building of the line."""
+        p, g, now, have, island = self.p, self.g, c["now"], c["have"], self.island
+        people = c["people"]
+        settlers_up = sum(people.get(k, 0) for k in ("settlers", "citizens", "merchants", "aristocrats"))
+        farms, mills, bakeries = have.get("grain_farm", []), have.get("grain_mill", []), have.get("bakery", [])
+        count = {"grain_farm": len(farms), "grain_mill": len(mills), "bakery": len(bakeries)}
+        self.bread_begun = False
+        if not self.home_crops.get("grain"):
+            self.bread_wait = "the island grows grain at half speed only" if "grain" in self.home_crops else "no grain here"
+            return
+        if settlers_up < 75 and not farms:
+            self.bread_wait = "waits for 75 settlers"
+            return
+        # the fishers and butchers at half speed, as they work in every town measured
+        others = sum(MAKES[n][1] * 0.5 * len(v) for n, v in have.items()
+                     if n in MAKES and MAKES[n][0] == "food" and n != "bakery")
+        use = c["need"].get("food", 0.0)
+        lines = min(int(p["grain"]), int((use - others) / rate_of("bakery") + 1 - p["bread_gap"]))
+        self.bread_lines = lines = max(lines, math.ceil(len(farms) / 4), 0)
+        step = None
+        for k in range(lines):
+            for name, n in (("grain_farm", 4 * k + 2), ("grain_mill", 2 * k + 1), ("bakery", k + 1),
+                            ("grain_farm", 4 * k + 4), ("grain_mill", 2 * k + 2)):
+                if count[name] < n:
+                    step = name
+                    break
+            if step:
+                break
+        self.bread_begun = bool(step) and (len(farms) % 4 != 0 or step != "grain_farm")
+        if not lines:
+            self.bread_wait = f"no line asked for (the town uses {use:.1f} t, fishers give {others:.1f})"
+            return
+        if step is None:
+            self.bread_stuck = False
+            self.bread_wait = f"{lines} lines stand"
+            return
+        self.bread_wait = f"{lines} lines wanted, next {step}"
+        if now - self.last_grain <= 60:
+            return
+        if not self.bread_begun and c["fig"]["balance"] < 0 and c["fig"]["money"] < 3000:
+            self.bread_wait += ", the balance does not carry a new line"
+            return
+        if step == "grain_farm":
+            spot = None
+            zone = self.plan_sites.get("bread", [])
+            for z in list(zone):
+                if any(apart(z, (f[0], f[1])) <= 1 for f in farms):
+                    continue
+                if self.plan_tried.get(z, 0) >= 2:
+                    zone.remove(z)
+                    continue
+                spot = z
+                break
+            if spot is None:   # no land set aside: the best place the game lists that is nobody's field land
+                sites = [x for x in self.places(g.ctl(f"sites grain_farm {island} 120"))
+                         if self.near_road(x[0], x[1], 19) and self.farm_room(x[0], x[1]) >= 11 and near_market(x, 13)
+                         and all(apart(x, (q[0], q[1])) >= 5 for q in farms) and self.reach_free(x[0], x[1])]
+                spot = (sites[0][0], sites[0][1]) if sites else None
+            self.bread_stuck = spot is None
+            if spot is None:
+                self.bread_wait += ", no place for it"
+            elif self.want("grain_farm", self.at("grain_farm", spot[0], spot[1])):
+                self.last_grain = now
+                if spot in zone:
+                    self.plan_tried[spot] = self.plan_tried.get(spot, 0) + 1
+            else:
+                self.bread_wait += ", short of " + ("+".join(
+                    k_ for k_, v in zip(("gold", "tools", "wood", "bricks"), COST[step]) if self.budget[k_] < v)
+                    or "nothing, but something else is being saved for")
+            return
+        # a mill beside the farm farthest from the mills that stand, the bakery beside the mill farthest from the
+        # bakeries: the agent puts it on the nearest place that is not field land, with its road
+        src, done = (farms, mills) if step == "grain_mill" else (mills, bakeries)
+        near = max(src, key=lambda q: min((apart((q[0], q[1]), (d[0], d[1])) for d in done), default=99))
+        if self.want(step, f"build {step} {island} auto {near[0]} {near[1]}"):
+            self.last_grain = now
+        else:
+            self.bread_wait += ", short of " + ("+".join(
+                k_ for k_, v in zip(("gold", "tools", "wood", "bricks"), COST[step]) if self.budget[k_] < v)
+                or "nothing, but something else is being saved for")
 
     def plan_sheep(self, c: dict) -> None:
         """sheep_zone: keep the meadow of the next two sheep farms free (called by plan_land)."""
@@ -2036,7 +2240,8 @@ class Agent:
         gold, tools, wood, bricks = COST[name]
         b = self.budget
         if self.saving and name not in SAVE_FOR and name not in TOOL_CHAIN and name != "fishers_hut" \
-                and (wood > 0 or tools > 0) and not (self.p["crit_save"] and name == "forester"):
+                and (wood > 0 or tools > 0) and not (self.p["crit_save"] and name == "forester") \
+                and not (self.bread_begun and name in BREAD):
             return False   # a key building is being saved for
         spare = 0   # what a town lives on is paid from the reserve as well, down to ess_floor
         if self.p["ess_floor"] and name in ESSENTIAL:
@@ -2154,6 +2359,10 @@ class Agent:
                 [pos for pos, t0 in self.plant_pending.items() if now - t0 < 300] + \
                 [z for good_, zs in self.plan_sites.items() if good_ != "cloth" for z in zs]
             house_sites = [h for h in house_sites if all(apart(h, z) > 4 for z in self.plan_sites.get("cloth", []))]
+            if p["bread_plan"]:   # a grain farm's reach is one tile: houses two tiles off it
+                near_ = [(q[0], q[1]) for q in have.get("grain_farm", [])] + list(self.plan_sites.get("bread", []))
+                kept = [q for q in kept if q not in near_]
+                house_sites = [h for h in house_sites if all(apart(h, q) > 2 for q in near_)]
             house_sites = [h for h in house_sites if all(apart(h, q) > 3 for q in kept)]
         if p["core"]:
             if self.core is None and have.get("marketplace"):
@@ -2347,6 +2556,8 @@ class Agent:
         food_short = c["food_pct"] < 97 or (stock.get("food", 0) < 6 + 3 * need.get("food", 0)
                                            and trend.get("food", 0) < 0.3)
         want_food = p["fishers_start"] + int(residents / p["residents_per_fisher"])
+        if p["bread_plan"] and p["grain"] and self.bread_lines and not self.bread_stuck:
+            want_food = 0   # bread feeds the town's growth; a fisher more only when food runs short
         n_food = 0
         while n_food < (2 if p["food_v2"] else 1) and ((food_short and now - self.last_food > (100 if p["food_v2"] else 150))
                                                       or food_n + n_food < want_food):
@@ -2365,7 +2576,9 @@ class Agent:
             self.last_food = now
             n_food += 1
         # bread: grain farms with fields, mills, a bakery (one building a minute, the farms first)
-        if p["grain"] and settlers_up >= 75:
+        if p["grain"] and p["bread_plan"]:
+            self.bread_round(c, near_market)
+        elif p["grain"] and settlers_up >= 75:
             farms, mills, bakeries = have.get("grain_farm", []), have.get("grain_mill", []), have.get("bakery", [])
             for x, y, _ in farms:   # fields in the farm's reach (radius 1), again where the game says they lack
                 if ("grain_farm", x, y) not in self.planted:
@@ -2683,7 +2896,9 @@ class Agent:
                  "church": bool(have.get("church")), "bathhouse": bool(have.get("bathhouse")),
                  "merchants": people.get("merchants", 0) > 0, "college": bool(have.get("college")),
                  "theatre": bool(have.get("theatre")), "aristocrats": people.get("aristocrats", 0) > 0,
-                 "ship lost": c["ship_lost"]}
+                 "ship lost": c["ship_lost"], "bakery": bool(have.get("bakery")),
+                 "bread line": len(have.get("grain_farm", [])) >= 4 and len(have.get("grain_mill", [])) >= 2
+                 and bool(have.get("bakery"))}
         for step, reached in steps.items():
             if reached:
                 self.marks.setdefault(step, stamp)
@@ -2775,7 +2990,7 @@ class Agent:
         gold_ = re.search(r"taxes (-?\d+), running costs (-?\d+).*?sales (-?\d+), purchases (-?\d+)", state)
         self.timeline.append({"time": f"{self.now // 3600}:{self.now // 60 % 60:02d}", **self.classes(), **{
             k: fig[k] for k in ("money", "balance")}, "why": self.why, "flow": self.flow, "stands": self.stands, "buying": self.buying, "chain": self.chain_wait,
-            "colony": self.col_wait,
+            "colony": self.col_wait, "bread": self.bread_wait,
             # gold a minute as the game counts it: taxes, running costs, sales, purchases
             "gold": [int(x) for x in gold_.groups()] if gold_ else []})
 

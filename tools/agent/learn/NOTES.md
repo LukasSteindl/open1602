@@ -1011,3 +1011,101 @@ Not done, and open:
 5. The colony large enough that nothing of its goods is bought, and the standing orders for them ended then.
 6. The colony world that went bankrupt (seed 123): what the colony costs against what it saves.
 7. A lost ship is never replaced (no shipyard); the fertility view on the port, for half-speed crops.
+
+### 2026-11-29, night: bread as a whole line, workshops in the colony
+
+Commit `ae3a1bf2` holds the state above (field guard, felling fix, colony).
+
+**What the old bread rule did** (`grain=1` on the committed state, `g1-grain1`: 21.86 (22.4 14.5 28.7), 13 dead;
+food made at home 65% -> 77%, cloth 82% -> 72%, alcohol 45% -> 32%). Looked at on seeds 314 and 4242:
+
+- From 75 settlers, with a purse of 1,900 and a balance of -62, it built two farms and a mill, and then nothing
+  for an hour or more: every further building waited while something else was saved for (the stonemason, two
+  hours on seed 314), which fishers do not. The mill filled with flour, the Kontor with 60 to 150 t of grain.
+- Beside it the fishers went on being built by the number of residents, so when the bakery came at last the food
+  store stood full and farms, mills and bakery worked at a third.
+- Not the land: a grain farm sows its own twelve fields within 90 seconds, on free ground and over forest alike
+  (tried by hand: two farms built on the port, nothing planted, 12 fields each, 6 t of grain after four minutes).
+  `build-many grain_field` round a farm is refused ("terrain x16") because the fields are already there. A farm
+  needs a road at its side, which takes one of the twelve tiles; ten fields are full speed.
+- Buildings of the line that disappeared (a mill, two farms on seed 4242) were not pulled down by the agent:
+  "A fire has broken out!" at their place, out of a fire station's reach. Fires take plantations the same way;
+  not counted yet.
+
+**What the towns eat** (`y8-colony`, 691 samples): fishers work at half speed in towns of every size (46 to 64%
+busy, 36 to 46% where food is short), so a fisher gives 0.37 t a minute, not 0.76. A town of 400 to 700 residents
+has 11 fishers, makes 3.9 t of the 6.3 it uses and buys the rest; one of 700 to 1,000 has 16 and makes 5.3 of
+9.9. Food was what the step to merchants waited for during 19.7 game hours, the third largest reason. By gold a
+fisher at full speed is cheaper than bread (6.6 gold for a ton a minute against 11), at the half speed measured
+it is dearer (13.5), and a ton bought costs 26 to 40: Lukas's hint holds for the towns as they are.
+
+`bread_plan=1` with `grain=3` (kept):
+
+- Lines by need: one more line when the town uses 60% of a bakery's 3.16 t (`bread_gap`) beyond what its fishers
+  and butchers give at half speed. No line below that, however many settlers.
+- The line as a whole, in the order farm, farm, mill, bakery, farm, farm, mill, one building a minute; once a line
+  is begun its buildings pass what is being saved for, like fishers. A new line is not begun in the red with a
+  purse below 3,000.
+- Land: the places of a line's four farms are set aside in the land plan (after the plantations'), close together,
+  five tiles apart, judged by the tiles round the farm with forest counted; mills and bakery go on the nearest
+  place off field land. Houses keep two tiles off a grain farm (three off a plantation).
+- Fishers: once a line is wanted, none by the number of residents; one more only when food runs short, or when no
+  place for a farm is found.
+
+| run | what | mean (a b c) | dead | merchants in all | food made at home |
+|---|---|---|---|---|---|
+| `y8-colony` | no bread | 25.92 (27.8 22.1 27.8) | 12 | 1,073 | 65% |
+| `g1-grain1` | the old rule | 21.86 (22.4 14.5 28.7) | 13 | 573 | 77% |
+| `b1-bread` | the line as a whole | 35.75 (51.0 19.1 37.1) | 11 | 2,603 | 81% |
+| `b2-gap4` | lines earlier (`bread_gap=0.4`) | 35.99 (47.3 17.7 43.0) | 11 | 2,853 | 83% |
+| `b3-forest` | places in forest count, the next line's land set aside ahead | 28.94 (39.6 12.9 34.3) | 14 | 1,438 | 82% |
+| `b4-near` | places in forest count, nothing ahead, houses two tiles off | 33.32 (38.9 22.1 38.9) | 12 | 2,366 | 81% |
+| `c1-work` (**kept**) | and workshops in the colony (below) | 32.69 (37.0 14.9 46.1) | 13 | 2,650 | 82% |
+
+Five runs with the new rule lie between 28.9 and 36.0, three without bread between 25.4 and 26.2: the bread is
+worth about seven points, and the five do not tell its variants apart (a single world moves by 80 points either
+way between two of them: seed 42 from 132 to bankrupt, seed 123 from 108 to 176). Setting land aside for a line
+not yet wanted (`bread_ahead`) is left off. World by world against `y8-colony`: the eight worlds with a colony,
+the large towns, gained 46 points each, the others lost 39 together. A bakery stands on 29 worlds, a whole line
+on 22 (median 2:59); theatres on 2 to 5 worlds (1 before). Game hours waited for food, `y8-colony` against
+`c1-work`: the step to citizens 6.9 -> 6.4, to merchants 19.7 -> 4.8, to aristocrats 6.4 -> 0.4. No aristocrats.
+
+What the bread costs, by the same two runs: in the step to merchants "no houses while saving for" the
+stonemason or the church rose from 27 to 41 game hours (a line takes 16 t of tools and 38 t of wood past what
+is being saved for); tobacco plantations work on 2 worlds instead of 6 and alcohol runs on 17 instead of 20
+("no place with enough field land" 12 against 11 for tobacco, "short of bricks" on 5 worlds where it was on
+none), so alcohol made at home is 32 to 40% in the five runs against 45%, tobacco goods 10 to 23% against 19%.
+Set b fell from 22.1 to 14.9 in the kept run.
+
+Open in the bread: on 16 worlds the next farm finds no place (mostly the second line on an island full of
+houses: seed 23 had 544 tiles of houses, 236 of free land); the fishers the bread makes idle still stand and
+cost 5 gold each; fires.
+
+**Workshops in the colony** (`col_work=1`, kept; Lukas: cotton instead of sheep, colonies stay). The colony also
+makes tobacco goods where the home grows no tobacco (plantations and a tobacco workshop), and cloth from cotton
+from 200 citizens (plantations and a weaving mill): one workshop for every two plantations of the good, before
+the next plantation, on the nearest place off field land towards the Kontor, built from the colony's stock; the
+ship fetches the finished goods. Seed 13, minute 400: two cotton plantations (100 and 70% busy), a weaving mill
+at 80%, cloth in the colony's Kontor; the mill waited an hour for its 7 t of bricks with 30 t of wool lying
+there. `c1-work` against `b4-near`: 39 worlds identical, the nine others lost 30 points together (seed 6765 from
+124 to bankrupt, seed 505 from 104 to 197); cloth made by the player 79% -> 83%, tobacco goods 10% -> 12%. By
+the mean it costs nothing and gains nothing yet; cotton needs 200 citizens and a colony on a south island, which
+few worlds have. Tobacco in the colony is built and was not seen in play: tobacco goods made by the player did
+not rise, and a home in the north that lacks tobacco needs a second colony in the north (the agent has one).
+`col_work` is on by Lukas's rule for colonies, not by a measured gain.
+
+**Kept state:** `grain=3 bread_plan=1 col_work=1`; reference `gates/c1-work-{a,b,c}.json` (and `gates/b4-near-*`,
+the same without the colony's workshops), snapshot `snap/bread_2026-11-29.py`. Made by the player: food 82%,
+cloth 83%, alcohol 32%, tobacco goods 12%, spices 46%, cocoa 66%.
+
+Not done, and open:
+
+1. Tobacco: at home "no place with enough field land" on 11 of 34 living worlds, not grown at all on 7, at half
+   speed on 4. Land for it earlier at home; a second colony in the north.
+2. A place for the second bread line; fishers until the first bakery works, and idle ones pulled down once
+   the bread feeds the town.
+3. Fires out of a fire station's reach (bread buildings, plantations): how much they take is not measured.
+4. The colony on more worlds (8 of 48); the weaving mill's bricks sooner; the standing buy orders for the
+   colony's goods.
+5. Towns still wait longest for houses: no place, no wood, or nothing built while the stonemason or the church
+   is saved for.
