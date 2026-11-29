@@ -643,7 +643,9 @@ On the 48 worlds (reference 16.20, 6 dead, 68 collapses, cloth made 24%):
 | both, and `sheep_plan=1` | 19.61 (20.0 17.7 21.1) | 6 | 32 | 75% | 5,560 | 125 | `p3-clear-zone` |
 | the same and `pub_first=1` | 20.60 (18.5 19.7 23.6) | 7 | 36 | 75% | 5,762 | 406 | `p4-first` |
 
-- `meadow_clear`: every five minutes the own forest in a sheep or cattle farm's reach is felled.
+- `meadow_clear`: every five minutes the own forest in a sheep or cattle farm's reach is felled. The game's own demolish tool does this too (its hint: "drag: roads, fields, trees; click: buildings",
+  `engine/app/src/build_tool.cpp`), with the same order the port gives. Since the evening the fields of a plantation or
+  grain farm in a sheep farm's reach are left standing: the map draws them with the forest's sign.
 - `sheep_plan`: sheep farms by the town's use of cloth (0.6 t a minute a farm, a third more than is used, ten at
   most), a weaving hut for every two farms.
 - `sheep_v2`, `sheep_keep`, `hut_near` were built and dropped on 2026-11-20 on single runs of sixteen worlds;
@@ -672,3 +674,24 @@ Also measured that day:
   citizens, the fourth fails. They are given money whenever their purse falls below 3,791 gold, so this is a
   yardstick for the ladder fitting into eight hours, not a target. Their build order is not read (Lukas,
   2026-11-29: the agent's plan comes from the rules and the game data, not from the computer players' code).
+
+### 2026-11-29, evening: the fields stay; what one world's score is worth
+
+Fields of plantations are forest to the game (`kind::kForest`: "fields and trees placed for them") and the map
+draws them `T` on own land, so `meadow_clear` felled the fields of a plantation standing in a sheep farm's reach.
+Now it leaves the tiles in reach 2 of a plantation or grain farm alone. Played again (`q1-fields`): 18.32 (15.2
+18.2 21.5), 9 dead, 37 collapses. 23 of the 48 worlds end in the very same state as before; on the other 25 the
+score moves by -42 to +21 a world, thirteen down and twelve up (mean 30.8 before, 26.4 now, the reference 20.0 on
+these worlds). So the two versions cannot be told apart by the score, and the kept state is "18 to 21 against
+16.2", not 20.6. The correction stays because felling one's own fields is a mistake whatever the score says.
+
+A lesson for judging: one world's end score swings by tens of points on a change that should not matter. What a
+rule is for (cloth made, collapses, the hour a step of the ladder is reached) is measured far more sharply than
+the mean score, and is what a change should be judged by first.
+
+What the ledger names next, looked at world by world: on 28 of the 48 worlds the first tavern waits more than 24
+minutes for its 6 t of bricks. On about ten of them the town has no stonemason and never tried to build one
+(likely no rock in reach: bricks must be bought there); on the others a stonemason stands and makes nothing.
+The ledger's lines for the step up to merchants name school and tavern: those are settlers' houses out of reach,
+counted because the line takes the largest group of houses lacking a building whatever their class. To be put
+right before that block is used to steer.

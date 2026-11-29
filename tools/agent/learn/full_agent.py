@@ -213,6 +213,9 @@ CHAINS: dict[str, list[tuple[str, str, str | None, str]]] = {
 }
 
 
+# meadow_clear: the farms whose fields stand around them (reach 2) and are not felled as forest
+FIELD_FARMS = ("winery", "sugarcane_plantation", "tobacco_plantation", "spice_plantation", "cocoa_plantation",
+               "cotton_plantation", "grain_farm")
 # ess_floor: what a town lives on (food, cloth, wood)
 ESSENTIAL = ("fishers_hut", "forester", "sheep_farm", "weaving_hut")
 # own_tools: the chain, in the order it is built
@@ -1401,8 +1404,12 @@ class Agent:
             for fx, fy in farms:
                 if now - self.cleared_at.get((fx, fy), -9999) >= 300:
                     self.cleared_at[(fx, fy)] = now
+                    # not the fields of a plantation or grain farm: the map draws them like forest
+                    fields = {(qx + dx, qy + dy) for name in FIELD_FARMS for qx, qy, _ in have.get(name, [])
+                              for dx in range(-2, 4) for dy in range(-2, 4)}
                     orders.extend(f"demolish {island} {tx} {ty}" for ty in range(fy - 3, fy + 5)
-                                  for tx in range(fx - 3, fx + 5) if tile(self.rows, tx, ty) == "T")
+                                  for tx in range(fx - 3, fx + 5)
+                                  if tile(self.rows, tx, ty) == "T" and (tx, ty) not in fields)
         kx, ky = self.kontor
         market_list = have.get("marketplace", [])
         self.market_pos = [(kx, ky)] + [(m[0], m[1]) for m in market_list]
