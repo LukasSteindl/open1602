@@ -170,6 +170,22 @@ PARAMS: dict[str, tuple[float, float, float, bool]] = {
                                                # stand are under 12% busy; one workshop for what the plantations give
                                                # (never more workshops than plantations), set five tiles off so that
                                                # it does not stand in the fields
+    "pub_purse": (0, 20000, 0, True),          # from this much gold in the purse a further tavern or school is built
+                                               # where eight settlers' houses lack one, five minutes after the last
+                                               # public building, whatever the balance and the luxury store say (0:
+                                               # the gates of pub_pace). Towns stuck below 150 citizens had 63% of
+                                               # their settlers' houses out of reach of school or tavern and 7,800
+                                               # gold in the purse (2026-11-30)
+    "core": (0, 30, 0, True),                  # houses only within this many tiles of the town's first market (0: any
+                                               # place the game offers). A tavern and a school reach 12 tiles, a
+                                               # college 15. 2026-11-30: towns stuck below the 150 citizens of the
+                                               # church had 80 houses, five of them citizens', and 63% of the
+                                               # settlers' houses out of reach of school or tavern
+    "sheep_zone": (0, 1, 1, True),             # 1 (with land_plan): the meadow of the next two sheep farms is set
+                                               # aside as well (a place with 34 of 60 tiles of ground or forest in
+                                               # reach, in a market's reach, eight tiles from other farms and seven
+                                               # from the plantations' land): no house within four tiles, no market
+                                               # within seven; sheep farms are built there first
     "land_plan": (0, 1, 1, True),              # 1: the town's land is planned before the town takes it. Every five
                                                # minutes, for alcohol, tobacco goods and spices the island grows: the
                                                # best places for their plantations in a market's reach are set aside
@@ -507,6 +523,7 @@ class Agent:
         self.chain_note: dict = {}       # luxury good -> why its plantation was not built when its turn came
         self.plant_pending: dict = {}    # place a plantation was ordered for -> when (field_keep)
         self.plan_at = -9999             # land_plan: when the land was last planned
+        self.core: tuple[int, int] | None = None   # core: the market the town's houses stay around
         self.plan_sites: dict[str, list] = {}   # land_plan: luxury good -> places set aside for its plantations
         self.plan_tried: dict = {}       # land_plan: place set aside -> how often its plantation was ordered
         self.buying: dict = {}           # good -> [tons, price] of the standing buy orders (timeline)
@@ -756,7 +773,7 @@ class Agent:
         island, city = self.island, self.city
         cmds = {"state": "state", "cities": f"cities {island} {city}", "eco": f"economy {island} {city}",
                 "prod": f"production {island}", "houses": f"houses {island} problems 80",
-                "hsites": f"house-sites {island} 60", "fish": f"sites fishers_hut {island} 40", "ships": "ships",
+                "hsites": f"house-sites {island} {200 if self.p['core'] else 60}", "fish": f"sites fishers_hut {island} 40", "ships": "ships",
                 "alerts": f"alerts {island}", "forest": f"sites forester {island} 24",
                 "sheep": f"sites sheep_farm {island} 24"}
         if self.quarry == "built":
@@ -1494,6 +1511,25 @@ class Agent:
                     zone.append(spot)
                     taken.append(spot)
                     self.say(f"  land set aside for {opt[0]} at {spot} ({self.field_room(x[0], x[1])} tiles for fields)")
+        if p["sheep_zone"]:
+            self.plan_sheep(c)
+
+    def plan_sheep(self, c: dict) -> None:
+        """sheep_zone: keep the meadow of the next two sheep farms free (called by plan_land)."""
+        farms = [(f[0], f[1]) for k in ("sheep_farm", "cattle_farm") for f in c["have"].get(k, [])]
+        zone = self.plan_sites.setdefault("cloth", [])
+        zone[:] = [z for z in zone if all(apart(z, f) > 1 for f in farms) and self.plan_tried.get(z, 0) < 2]
+        fields = [z for good, zs in self.plan_sites.items() if good != "cloth" for z in zs]
+        found = sorted(((x, y, self.window(x, y, ".:tT")) for x, y, _ in c["s_sites"]), key=lambda t: -t[2])
+        for x, y, room in found:
+            spot = (x, y)
+            if len(zone) < 2 and len(zone) + len(farms) < 8 and room >= 34 \
+                    and any(apart(spot, m) <= 15 for m in self.market_pos) \
+                    and all(apart(spot, m) >= 6 for m in self.market_pos) \
+                    and all(apart(spot, f) >= 8 for f in farms + zone) and all(apart(spot, z) >= 7 for z in fields) \
+                    and all(apart(spot, (h["x"], h["y"])) >= 4 for h in c["houses"]):
+                zone.append(spot)
+                self.say(f"  meadow set aside for a sheep farm at {spot} ({room} tiles)")
 
     def field_room(self, x: int, y: int) -> int:
         """land_plan: tiles in a plantation's reach (radius 2) that can carry fields: free ground, and forest, which
@@ -1646,8 +1682,14 @@ class Agent:
         if p["field_keep"]:
             kept = [(q[0], q[1]) for name in FIELD_FARMS for q in have.get(name, [])] + \
                 [pos for pos, t0 in self.plant_pending.items() if now - t0 < 300] + \
-                [z for zs in self.plan_sites.values() for z in zs]
+                [z for good_, zs in self.plan_sites.items() if good_ != "cloth" for z in zs]
+            house_sites = [h for h in house_sites if all(apart(h, z) > 4 for z in self.plan_sites.get("cloth", []))]
             house_sites = [h for h in house_sites if all(apart(h, q) > 3 for q in kept)]
+        if p["core"]:
+            if self.core is None and have.get("marketplace"):
+                self.core = min(((m_[0], m_[1]) for m_ in have["marketplace"]), key=lambda m_: apart(m_, self.kontor))
+            if self.core is not None:
+                house_sites = [h for h in house_sites if apart(h, self.core) <= p["core"]]
         c["free_house_sites"] = len(house_sites)
         if p["meadow_clear"]:
             for fx, fy in farms:
@@ -1745,7 +1787,7 @@ class Agent:
         market_pending = False
         far_forest = [s for s in c["f_sites"] if s[2] >= p["min_trees"] and not near_market(s)]
         need_market = (missing > 0 and not good and far_forest) or bool(meadow_market) or bool(self.market_request) or \
-            (c["free_house_sites"] < 4 and houses_n >= 8) or \
+            (c["free_house_sites"] < 4 and houses_n >= 8 and not p["core"]) or \
             (len(market_list) < 1 + (minute >= p["market2_min"]) + (minute >= p["market3_min"]))
         self.pending_market = None
         self.dbg += f" need_market {bool(need_market)} far {len(far_forest)} last {now - self.last_market} bad {len(self.bad_market)}"
@@ -1890,9 +1932,15 @@ class Agent:
             self.want("chapel", f"build chapel {island} auto {best['x']} {best['y']}")
         # cloth
         if houses_n >= p["sheep_at"]:
-            if len(sheep) < sheep_target and meadow and now - self.last_sheep > 120:
-                if self.want("sheep_farm", self.at("sheep_farm", meadow[0][0], meadow[0][1])):
+            spot_ = next((z for z in self.plan_sites.get("cloth", [])
+                          if all(apart(z, (f[0], f[1])) > 1 for f in sheep)), None) if p["sheep_zone"] else None
+            if spot_ is None and meadow:
+                spot_ = (meadow[0][0], meadow[0][1])
+            if len(sheep) < sheep_target and spot_ and now - self.last_sheep > 120:
+                if self.want("sheep_farm", self.at("sheep_farm", spot_[0], spot_[1])):
                     self.last_sheep = now
+                    if spot_ in self.plan_sites.get("cloth", []):
+                        self.plan_tried[spot_] = self.plan_tried.get(spot_, 0) + 1
             huts = have.get("weaving_hut", [])
             lone = []
             if p["hut_near"]:
@@ -1967,7 +2015,8 @@ class Agent:
                 b_ = self.budget
                 self.pub_wait[pub] = "+".join(k for k, v in zip(("gold", "tools", "wood"), COST[pub]) if b_[k] < v) \
                     or "place or pause"
-            if p["pub_pace"] and not (p["pub_first"] and not have.get(pub)):
+            by_purse = bool(p["pub_purse"]) and cls == "settlers" and fig["money"] >= p["pub_purse"]                 and now - self.last_any_pub >= 300 and sum(1 for h in c["houses"] if pub in h["lacks"]) >= 8
+            if p["pub_pace"] and not (p["pub_first"] and not have.get(pub)) and not by_purse:
                 first = not have.get(pub)
                 cost = DATA["buildings"][pub]["running_cost_gold_per_min"]
                 if fig["balance"] < cost or (not pace_ok and not (first and store >= 15.0 and now - self.last_any_pub >= 180)):
@@ -2188,6 +2237,13 @@ class Agent:
             below = c["houses_by"][order.index(stage) - 1] if stage in order[1:] else 0
             lack_pubs = [(int(n_), names_) for n_, names_ in re.findall(r"(\d+) lack ([a-z_,]+) for the next class",
                                                                         c["houses_head"])]
+            if stage in order[1:]:   # only the houses that would rise to `stage`, by what each of them lacks
+                groups: dict[str, int] = {}
+                for h_ in c["houses"]:
+                    if h_["cls"] == order[order.index(stage) - 1] and h_["lacks"] - {""}:
+                        key_ = ",".join(sorted(h_["lacks"] - {""}))
+                        groups[key_] = groups.get(key_, 0) + 1
+                lack_pubs = [(n_, names_) for names_, n_ in groups.items()]
             short = [w for w, pc in re.findall(r"([a-z_]+) (\d+)%", nxt[3]) if int(pc) < 95] if nxt else []
             cost = next((k["cost_to_reach_this_class"] for k in DATA["classes"] if k["name"] == stage), {})
             if residents == 0:

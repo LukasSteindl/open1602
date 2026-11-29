@@ -852,3 +852,59 @@ Where it stands against "make everything yourself": food 67%, cloth 61%, alcohol
 - Spices and cocoa need the second island.
 - Before merchants the ledger names the balance gate of the second school and tavern (44 h), food (24 h) and the
   luxury gate (33 h): gates of the agent's own again, as before citizens.
+
+### 2026-11-30, later: the sheep's meadow in the plan; what did not work; the colony by hand
+
+`sheep_zone=1` (with `land_plan`): the meadow of the next two sheep farms is set aside like the plantations'
+land (34 of 60 tiles of ground or forest in reach, in a market's reach, eight tiles from other farms, seven from
+the plantations' land); sheep farms are built there first. Kept: cloth made at home 61% -> 73%, sheep farms 39%
+-> 45% busy, tobacco goods 18% -> 27%. By the score it is inside the noise (25.44 (24.7 33.2 18.4), 8 dead,
+against 28.47 (28.2 21.2 36.0), 5 dead: the high and the low set have swapped places).
+
+**Kept state:** as before and `sheep_zone=1`; reference `gates/s5-zone-{a,b,c}.json`, snapshot
+`snap/sheepzone_2026-11-30.py`. Made at home: food 69%, cloth 73%, alcohol 19%, tobacco goods 27%, spices 26%.
+Citizens on 37 worlds after 2:27, merchants reached on six, no aristocrats.
+
+The ledger's lines for a step now count only the houses that would take that step, by what each of them lacks
+(before, settlers' houses out of reach of a school showed up as the merchants' problem).
+
+Tried on the kept state and not kept (switches in `PARAMS`, off):
+
+| configuration | mean (a b c) | dead | what it showed | run |
+|---|---|---|---|---|
+| `core=11` (houses only within 11 tiles of the first market) | 5.46 | 23 | bathhouse after 2:54, cloth 109% made at home, and no taxes: the wide town of pioneers and settlers is what pays | `u2-core11` |
+| `core=14` | 11.91 | 11 | the same, milder | `u2-core14` |
+| `pub_purse=4000` (a further school or tavern from 4,000 gold) | 17.70 | 11 | 150 citizens on 25 worlds, as without it | `u3-purse` |
+| `grain=1` (one line of bread from 75 settlers) | 22.63 | 9 | food 69% -> 79%, but cloth 61%, alcohol 11%, tobacco goods 4%: grain farms 32% busy, their fields and the other chains' land and bricks taken | `v1-grain1` |
+| `grain=2` | 19.72 | 8 | grain farms 16% busy | `v1-grain2` |
+
+What keeps towns below the church's 150 citizens (219 samples of towns with 1 to 149 citizens): 80 houses of
+which five are citizens'; 57% of the settlers' houses out of reach of school or tavern although the towns have 1.6
+schools and 2.2 taverns; bricks below the 6 t of one rise in 43% of the samples, with 0.6 stonemasons a town; a
+purse of 7,800 gold.
+
+Lukas, 2026-11-30, two hints the game data bear out:
+
+- Cotton plantations beat sheep: 3.53 t of wool a minute in reach 2 against 2.0 in reach 3, and the weaving mill
+  3.53 t of cloth against the hut's 2.0. Both unlock at 200 citizens; cotton grows on south islands only.
+- Grain farms, mills and bakers beat fishers and hunters: a bakery makes 3.16 t of food a minute, a fisher 0.76
+  (and stands half idle). Unlocked at 75 settlers; grain grows on every island.
+
+Both need their land in the plan before they pay (see `grain=1` above).
+
+**A colony, by hand** (seed 42, minute 100; the home is north island 12, the free south island 2 lies 48 game
+seconds away): the ship loads wood, tools and bricks at home, `found SHIP 2 14 17` builds the Kontor from the
+cargo (100 gold, 3 t tools, 6 t wood), `unload SHIP all` puts the rest into it (30 t of room a good), and
+plantations are then built from that stock (2 t of tools each). `build-many spice_field` on a place the game
+scored 25 for field land built 16 of 36 fields: "does not grow here x15". **A crop does not grow on every tile
+of an island** (at half speed on about half of them), and the `sites` score does not know it. That is likely
+what keeps the home's plantations at a third of full speed, and it means a plantation's place has to be judged
+by the fields that can really be planted there.
+
+Next, in this order:
+
+1. Plantations (and grain farms) judged by the fields that grow at the place; grain in the land plan.
+2. The colony on a south island: spices and cocoa when citizens come, cotton at 200 citizens, the ship carrying
+   the goods home (`route`).
+3. Bricks of the town's own on every world (four of ten stuck towns have no stonemason).
+4. Reach: what a wide town needs so that its settlers' houses can rise.
