@@ -175,12 +175,41 @@ PARAMS: dict[str, tuple[float, float, float, bool]] = {
                                                # public building, whatever the balance and the luxury store say (0:
                                                # the gates of pub_pace). Towns stuck below 150 citizens had 63% of
                                                # their settlers' houses out of reach of school or tavern and 7,800
-                                               # gold in the purse (2026-11-30)
+                                               # gold in the purse (2026-11-29)
     "core": (0, 30, 0, True),                  # houses only within this many tiles of the town's first market (0: any
                                                # place the game offers). A tavern and a school reach 12 tiles, a
-                                               # college 15. 2026-11-30: towns stuck below the 150 citizens of the
+                                               # college 15. 2026-11-29: towns stuck below the 150 citizens of the
                                                # church had 80 houses, five of them citizens', and 63% of the
                                                # settlers' houses out of reach of school or tavern
+    "col_hold": (0, 1, 0, True),               # 1: while the colony's cargo is short of wood or tools nothing else
+                                               # takes them (fifteen minutes, then as long a rest)
+    "colony": (0, 1, 1, True),                 # 1: what the home island does not grow at all (wine for alcohol,
+                                               # spices, cocoa) is grown on a second island of the player's own. From
+                                               # 120 settlers, with a stonemason, 3,000 gold, a balance of +100 and
+                                               # 8 t of tools, 13 t of wood, 16 t of bricks in store: the ship loads
+                                               # them, founds a Kontor on the best island of known crops with free
+                                               # land and no city of a computer player or the pirates (where it
+                                               # already lies within unloading reach of the place), and unloads; two
+                                               # plantations a good are built from that stock, with a road to the
+                                               # Kontor and their fields, two more once those work. The ship fetches
+                                               # the goods when 8 t wait and brings what the next plantation lacks;
+                                               # islands of unknown crops are explored when it has no shopping to
+                                               # do. No workshop there yet: no tobacco goods, no cotton. Kept on
+                                               # Lukas's word (2026-11-29): spices are grown, not bought
+    "fell_safe": (0, 1, 1, True),              # 1: before trees are felled (for a new plantation's fields, on a sheep
+                                               # farm's meadow) the map is read anew. The demolish tool pulls down
+                                               # whatever stands on the tile, and the agent's map is up to 150
+                                               # seconds old: a plantation built on forest in that time had its own
+                                               # tiles felled, and was gone with the 300 gold and 8 t of bricks it
+                                               # cost (seen 2026-11-29 when a colony was founded by hand)
+    "zone_guard": (0, 1, 1, True),             # 1 (with land_plan): the fields of a plantation or grain farm, and the
+                                               # land set aside for them, stay free of everything else. A road is
+                                               # laid along a way that goes round them (the game's own way between
+                                               # two points runs straight through), and a building given to the game
+                                               # as "near this point" is put on the nearest place outside them, with
+                                               # its road. Seen 2026-11-29 on three worlds at minute 300: plantations
+                                               # with 9 to 18 of their 28 fields, 7 to 13 tiles of their reach under
+                                               # roads, the rest under a chapel, a sheep farm, a workshop, a market
     "sheep_zone": (0, 1, 1, True),             # 1 (with land_plan): the meadow of the next two sheep farms is set
                                                # aside as well (a place with 34 of 60 tiles of ground or forest in
                                                # reach, in a market's reach, eight tiles from other farms and seven
@@ -193,7 +222,7 @@ PARAMS: dict[str, tuple[float, float, float, bool]] = {
                                                # settlers, four at most): no house in their reach, no market within
                                                # seven tiles, the workshop five tiles off. The chains start when the
                                                # game unlocks them (40 settlers; tobacco and spices at 80) and are
-                                               # built on that land. Seen 2026-11-30: a town of 492 settlers had no
+                                               # built on that land. Seen 2026-11-29: a town of 492 settlers had no
                                                # plantation after 150 minutes, its field land built over, and the
                                                # one it got later had a market in its fields
     "exact_farms": (0, 1, 1, True),            # 1: sheep farms, plantations, grain farms and foresters are built on the
@@ -268,6 +297,15 @@ CHAINS: dict[str, list[tuple[str, str, str | None, str]]] = {
     "spices": [("spice_plantation", "spice_field", None, "spices")],
     "cocoa": [("cocoa_plantation", "cocoa_field", None, "cocoa")],
 }
+
+
+# plantation -> its field
+FIELD_OF: dict[str, str] = {o[0]: o[1] for opts in CHAINS.values() for o in opts}
+
+# colony: the goods a second island gives without a workshop: good -> (plantation, field, crop in the island's list)
+COLONY: dict[str, tuple[str, str, str]] = {
+    "alcohol": ("winery", "vines", "wine"), "spices": ("spice_plantation", "spice_field", "spices"),
+    "cocoa": ("cocoa_plantation", "cocoa_field", "cocoa")}
 
 
 # exact_farms: the buildings that live on the land in their reach (meadow, fields, forest)
@@ -434,6 +472,62 @@ def island_score(rows: list[str]) -> float:
 
 # ---------------------------------------------------------------- the agent
 
+def way(rows: list[str], x: int, y: int, w: int, h: int, blocked: set = frozenset(),
+        walk: str = ".:tT,") -> list[tuple[int, int]] | None:
+    """The tiles of a road from a building of w x h at (x, y) to the nearest road, market or Kontor, not over
+    `blocked` and not over the building's own place; [] when a road touches it already, None when there is no way."""
+    ring = [(x + dx, y - 1) for dx in range(w)] + [(x + dx, y + h) for dx in range(w)] + \
+        [(x - 1, y + dy) for dy in range(h)] + [(x + w, y + dy) for dy in range(h)]
+    if any(tile(rows, *t) in ROADS for t in ring):
+        return []
+    own = {(x + dx, y + dy) for dx in range(w) for dy in range(h)}
+    seen = {st: None for st in ring if tile(rows, *st) in walk and st not in blocked}
+    todo = list(seen)
+    k = 0
+    while k < len(todo) and k < 1500:
+        cx, cy = todo[k]
+        k += 1
+        for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+            if (nx, ny) in seen or (nx, ny) in own:
+                continue
+            ch = tile(rows, nx, ny)
+            if ch in ROADS or ch in "MK":
+                path = [(cx, cy)]
+                while seen[path[-1]] is not None:
+                    path.append(seen[path[-1]])
+                path.reverse()
+                return path + ([(nx, ny)] if ch in ROADS else [])
+            if ch in walk and (nx, ny) not in blocked:
+                seen[(nx, ny)] = (cx, cy)
+                todo.append((nx, ny))
+    return None
+
+
+def field_orders(island: int, rows: list[str], field: str, x: int, y: int) -> list[str]:
+    """The orders that plant the reach (radius 2) of the plantation at (x, y), row by row, each from the first to
+    the last tile of the player's own land (ground or forest) in it: the game takes the city of an order from its
+    first tile, and refuses the whole order when that tile lies outside."""
+    out = []
+    for ty in range(y - 2, y + 4):
+        own = [tx for tx in range(x - 2, x + 4) if tile(rows, tx, ty) in ":T"]
+        if own:
+            out.append(f"build-many {field} {island} {own[0]} {ty} {own[-1]} {ty}")
+    return out
+
+
+def road_pieces(island: int, path: list[tuple[int, int]]) -> str:
+    """The orders that lay a road along `path`, one for every straight piece."""
+    if len(path) == 1:
+        return f"road {island} {path[0][0]} {path[0][1]} {path[0][0]} {path[0][1]}"
+    cmds, start = [], path[0]
+    for i in range(1, len(path)):
+        if i == len(path) - 1 or (path[i + 1][0] - path[i][0], path[i + 1][1] - path[i][1]) != (
+                path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]):
+            cmds.append(f"road {island} {start[0]} {start[1]} {path[i][0]} {path[i][1]}")
+            start = path[i]
+    return " ; ".join(cmds)
+
+
 def first_line(text: str) -> str:
     """The first line of an answer; empty when the port answered nothing."""
     lines = text.splitlines()
@@ -495,6 +589,16 @@ class Agent:
         self.no_ore = False
         self.tools_try = 0
         self.last_grain = -999
+        self.guard_of: dict[tuple[int, int], tuple[int, int]] = {}   # zone_guard: tile of field land -> its farm
+        self.col: dict | None = None      # colony: the second island once its Kontor stands
+        self.col_bad: set[int] = set()    # islands where founding failed
+        self.col_probed: set[int] = set()
+        self.col_wait = ""                # what the colony waits for (for the timeline)
+        self.col_at = -9999
+        self.fetch_at = -9999
+        self.col_hold_at = -9999
+        self.col_land: dict[int, int] = {}   # island -> free tiles on its map when first looked at
+        self.ways: dict = {}                                         # zone_guard: (first, last) of a road -> its tiles
         self.starved_since: dict = {}    # workshop -> since when the game reports it without its raw good
         self.switched_off: set = set()
         self.bad_sheep: set = set()
@@ -823,10 +927,12 @@ class Agent:
         c["houses_head"] = a.get("houses", "").split("\n", 1)[0]
         c["alerts"] = a.get("alerts", "")
         shiptext = a.get("ships", "")
-        c["ship_home"] = "lies at the Kontor" in shiptext and "(yours)" in shiptext
         c["ship_idle"] = " idle," in shiptext
+        c["ship_lost"] = bool(shiptext.strip()) and "ship " not in shiptext
         m = re.search(r"lies at the Kontor of island (\d+) city (\d+)", shiptext)
         c["ship_at"] = (int(m[1]), int(m[2])) if m else None
+        # at the home's Kontor (a colony's is "yours" as well)
+        c["ship_home"] = "lies at the Kontor" in shiptext and "(yours)" in shiptext and c["ship_at"] == (island, city)
         cargo = re.search(r"cargo: (.*?)\(", shiptext)
         c["ship_other"] = bool(cargo) and any(w != "wood" for w, _ in re.findall(r"([a-z_]+) ([\d.]+) t", cargo[1]))
         m = re.search(r"wood ([\d.]+) t", shiptext)
@@ -840,6 +946,15 @@ class Agent:
         c["house_sites"] = [(int(m[1]), int(m[2]), int(m[3]))
                             for m in re.finditer(r"^\s+(\d+) (\d+) (\d+)", a.get("hsites", ""), re.M)]
         return c
+
+    def fresh_rows(self) -> list[str]:
+        """The map as it is now (fell_safe): what the demolish tool is pointed at must still be a tree."""
+        if self.p["fell_safe"] and self.map_at != self.now:
+            rows = parse_map(self.g.ctl(f"map {self.island}"))
+            if rows:
+                self.rows, self.map_at = rows, self.now
+                self.rdist = road_distance(rows)
+        return self.rows
 
     def near_road(self, x: int, y: int, limit: int = 16) -> bool:
         """Can a road of at most `limit` tiles join a building at (x, y) to the existing roads?"""
@@ -872,22 +987,87 @@ class Agent:
         for st in starts:
             if tile(self.rows, *st) in ROADS or self.rdist.get(st, 99) == 0:
                 return st, st
-        seen = {st: st for st in starts}
-        todo = list(starts)
-        k = 0
-        while k < len(todo) and k < 900:
-            cx, cy = todo[k]
-            k += 1
-            for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
-                if (nx, ny) in seen:
-                    continue
-                ch = tile(self.rows, nx, ny)
-                if ch in ROADS or ch in "MK":
-                    return seen[(cx, cy)], (cx, cy) if ch in "MK" else (nx, ny)
-                if ch in WALK:
-                    seen[(nx, ny)] = seen[(cx, cy)]
-                    todo.append((nx, ny))
+        own = self.guard_of.get((x, y))   # the building's own field land may be crossed
+        for closed in ((True, False) if self.guard_of else (False,)):   # round the field land first, then any way
+            seen = {st: None for st in starts if not (closed and self.guard_of.get(st, own) != own)}
+            todo = list(seen)
+            k = 0
+            while k < len(todo) and k < 900:
+                cx, cy = todo[k]
+                k += 1
+                for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                    if (nx, ny) in seen:
+                        continue
+                    ch = tile(self.rows, nx, ny)
+                    if ch in ROADS or ch in "MK":
+                        path = [(cx, cy)]
+                        while seen[path[-1]] is not None:
+                            path.append(seen[path[-1]])
+                        path.reverse()
+                        end = (cx, cy) if ch in "MK" else (nx, ny)
+                        if end != path[-1]:
+                            path.append(end)
+                        self.ways[(path[0], end)] = path
+                        return path[0], end
+                    if ch in WALK and not (closed and self.guard_of.get((nx, ny), own) != own):
+                        seen[(nx, ny)] = (cx, cy)
+                        todo.append((nx, ny))
         return None
+
+    def road_cmd(self, link: tuple[tuple[int, int], tuple[int, int]]) -> str:
+        """The order for the road `connect` found. With zone_guard it is laid piece by piece along that way: the
+        game's own way between the two ends would cut through the field land."""
+        a, b = link
+        path = self.ways.get(link) if self.p["zone_guard"] and self.guard_of else None
+        if not path or len(path) < 3:
+            return f"road {self.island} {a[0]} {a[1]} {b[0]} {b[1]}"
+        cmds, start = [], path[0]
+        for i in range(1, len(path)):
+            turn = i == len(path) - 1 or (path[i + 1][0] - path[i][0], path[i + 1][1] - path[i][1]) != (
+                path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1])
+            if turn:
+                cmds.append(f"road {self.island} {start[0]} {start[1]} {path[i][0]} {path[i][1]}")
+                start = path[i]
+        return " ; ".join(cmds)
+
+    def in_guard(self, x: int, y: int, w: int = 2, h: int = 2) -> bool:
+        """zone_guard: does a building of w x h at (x, y) stand on field land?"""
+        return any((tx, ty) in self.guard_of for tx in range(x, x + w) for ty in range(y, y + h))
+
+    def set_guard(self, c: dict) -> None:
+        """zone_guard: the tiles of the field land: the reach of every plantation and grain farm that stands or
+        was ordered in the last five minutes, and of every place set aside for one."""
+        self.guard_of = {}
+        if not (self.p["zone_guard"] and self.p["land_plan"]):
+            return
+        spots = [((q[0], q[1]), 1 if name == "grain_farm" else 2) for name in FIELD_FARMS for q in c["have"].get(name, [])]
+        spots += [(pos, 2) for pos, t0 in self.plant_pending.items() if c["now"] - t0 < 300]
+        spots += [(z, 1 if good == "bread" else 2) for good, zs in self.plan_sites.items() if good != "cloth" for z in zs]
+        for (x, y), r in spots:
+            for ty in range(y - r, y + 2 + r):
+                for tx in range(x - r, x + 2 + r):
+                    self.guard_of.setdefault((tx, ty), (x, y))
+
+    def guarded(self, name: str, cmd: str | None) -> str | None:
+        """zone_guard: an order 'build NAME ISLAND auto X Y' as an order for the nearest place to X Y that is not
+        field land, with its road; unchanged when the game lists no such place."""
+        m = re.fullmatch(rf"build {name} (\d+) auto (\d+) (\d+)", cmd or "")
+        if not (m and self.guard_of):
+            return cmd
+        w, h = DATA["buildings"][name]["size"]
+        rows = re.findall(r"^\s+(\d+) (\d+) (\d+) (road|no-road)\s*$",
+                          self.g.ctl(f"find-site {name} {m[1]} {m[2]} {m[3]}"), re.M)
+        for x, y, rot, road in rows:
+            x, y, rot = int(x), int(y), int(rot)
+            fw, fh = (h, w) if rot % 2 else (w, h)
+            if self.in_guard(x, y, fw, fh):
+                continue
+            if road == "road":
+                return f"build {name} {m[1]} {x} {y} {rot}"
+            link = self.connect(x, y, fw, fh)
+            if link:
+                return f"build {name} {m[1]} {x} {y} {rot}" + ("" if link[0] == link[1] else " ; " + self.road_cmd(link))
+        return cmd
 
     def at(self, name: str, x: int, y: int) -> str:
         """The order that builds `name` at (x, y): exactly there when a road touches it, else the nearest place."""
@@ -898,7 +1078,7 @@ class Agent:
             w_, h_ = DATA["buildings"][name]["size"]
             link = self.connect(x, y, w_, h_)
             if link:
-                road = "" if link[0] == link[1] else f" ; road {self.island} {link[0][0]} {link[0][1]} {link[1][0]} {link[1][1]}"
+                road = "" if link[0] == link[1] else " ; " + self.road_cmd(link)
                 return f"build {name} {self.island} {x} {y}{road}"
         return f"build {name} {self.island} auto {x} {y}"
 
@@ -930,8 +1110,9 @@ class Agent:
                     self.planted.add((name, x, y))
                     self.replanted[(x, y)] = c["now"]
                     if p["field_keep"]:   # no field is planted yet: what the map draws as forest here is forest
+                        rows_ = self.fresh_rows()
                         orders.extend(f"demolish {island} {tx} {ty}" for ty in range(y - 2, y + 4)
-                                      for tx in range(x - 2, x + 4) if tile(self.rows, tx, ty) == "T")
+                                      for tx in range(x - 2, x + 4) if tile(rows_, tx, ty) == "T")
                     orders.append(f"build-many {field} {island} {x - 2} {y - 2} {x + 3} {y + 3}")
             # a plantation the game says has too few fields: plant again (land may have become free), every 5 minutes
             for m in re.finditer(rf"{name} at (\d+),(\d+) \(island \d+\): \d+ fields in reach", c["alerts"]):
@@ -1247,7 +1428,7 @@ class Agent:
                     self.built_at[(int(x), int(y))] = now
                     link = self.connect(int(x), int(y), 2, 2)
                     if link and link[0] != link[1]:
-                        self.orders.append(f"road {island} {link[0][0]} {link[0][1]} {link[1][0]} {link[1][1]}")
+                        self.orders.append(self.road_cmd(link))
                     return True
             return False
 
@@ -1308,6 +1489,264 @@ class Agent:
         g.ctl(f"ship-move {self.ship} {tx} {ty}")
         self.say(f"  scouting island {i} (distance {d})")
         self.trip = {"kind": "scout", "isl": i, "phase": "go", "t": now}
+
+    # -- the colony
+
+    def col_goods(self, c: dict) -> list[str]:
+        """colony: the goods the home island does not grow at all and its classes ask for, the first first."""
+        people = c["people"]
+        up = sum(people.get(k, 0) for k in ("settlers", "citizens", "merchants", "aristocrats"))
+        top = sum(people.get(k, 0) for k in ("citizens", "merchants", "aristocrats"))
+        return [good for good, least in (("alcohol", up >= 120), ("spices", up >= 120), ("cocoa", top > 150))
+                if least and not any(o[3] in self.home_crops for o in CHAINS[good])]
+
+    def col_islands(self, wanted: list[str]) -> tuple[list, list]:
+        """colony: (the islands that grow what is wanted, the best first, as (worth, island, x, y, crops) with the
+        world tile of its middle; the islands seen whose crops are not known yet, the nearest first)."""
+        text = self.g.ctl("islands")
+        home = re.search(rf"island {self.island}: world (\d+),(\d+)", text)
+        if not home:
+            return [], []
+        hx, hy = int(home[1]) + self.kontor[0], int(home[2]) + self.kontor[1]
+        # the pirates, and the computer players: an island one of them has a city on is left alone
+        foes = set(re.findall(r"^\s+(\d+): [^\n]*?(?:peace none|, computer,)", self.g.ctl("diplomacy"), re.M))
+        good, unknown = [], []
+        for m in re.finditer(r"island (\d+): world (\d+),(\d+) size (\d+)x(\d+), \w+, discovered, crops: ([^;\n]*); "
+                             r"cities of: ([^;\n]*)", text):
+            i, x, y, w, h = (int(m[k]) for k in range(1, 6))
+            if i == self.island or i in self.col_bad or foes & set(re.findall(r"\d+", m[7])):
+                continue
+            far = max(abs(x + w // 2 - hx), abs(y + h // 2 - hy))
+            if i not in self.col_land:
+                self.col_land[i] = sum(row.count(".") + row.count("t") for row in parse_map(self.g.ctl(f"map {i}")) or [])
+            if self.col_land[i] < 400:   # nobody's land for a Kontor and a few plantations
+                continue
+            if "unknown" in m[6]:
+                if i not in self.col_probed:
+                    unknown.append((far, i, x + w // 2, y + h // 2))
+                continue
+            crops = {wd.replace("(half)", ""): "(half)" not in wd for wd in m[6].split()}
+            worth = sum((1.0 if crops[COLONY[g_][2]] else 0.4) * (1.0 if k == 0 else 0.6)
+                        for k, g_ in enumerate(wanted) if COLONY[g_][2] in crops)
+            if worth >= 0.9:   # one of the goods at full speed
+                good.append((worth - far / 400 - (0.0 if m[7].strip() == "nobody" else 0.3), i, x + w // 2, y + h // 2, crops))
+        return sorted(good, key=lambda t: -t[0]), sorted(unknown)
+
+    def colony_start(self, c: dict, explore: bool = False) -> bool:
+        """colony: send the idle ship at home on the colony's next errand (found the Kontor, fetch the goods; with
+        `explore`, asked after the shopping, look at an island of unknown crops). True when it sails."""
+        p, g, now, stock, ship, fig = self.p, self.g, c["now"], c["stock"], self.ship, c["fig"]
+        self.hold.discard("colony")
+        if self.col is not None:
+            return self.fetch_start(c)
+        wanted = self.col_goods(c)
+        if not wanted:
+            self.col_wait = "nothing asked for that the home does not grow"
+            return False
+        if now - self.col_at < 300:
+            return False
+        if not c["have"].get("stonemason"):
+            self.col_wait = "no stonemason (a plantation takes 8 t of bricks)"
+            return False
+        islands, unknown = self.col_islands(wanted)
+        if not islands:
+            self.col_wait = "no island known that grows " + "+".join(wanted)
+            if unknown and explore and not c["ship_other"]:   # with an empty hold: what it bought is unloaded first
+                _, i, tx, ty = unknown[0]
+                self.col_probed.add(i)
+                g.ctl(f"ship-move {ship} {tx} {ty}")
+                self.say(f"  colony: exploring island {i}")
+                self.trip = {"kind": "scout", "isl": i, "phase": "go", "t": now}
+                self.col_at = self.trip_at = now
+                return True
+            return False
+        if fig["money"] < 3000 or fig["balance"] < 100:
+            self.col_wait = "the purse or the balance does not carry a colony"
+            return False
+        need = {"tools": 8, "wood": 13, "bricks": 16}
+        short = [k for k, v in need.items() if stock.get(k, 0) < v + (p["tools_reserve"] if k == "tools" else 2)]
+        if short:
+            self.col_wait = "short of " + "+".join(short)
+            if "bricks" not in short and p["col_hold"]:
+                self.hold_for("colony", now)   # the town saves the wood and tools
+                self.col_hold_at = now
+            return False
+        _, i, tx, ty, crops = islands[0]
+        self.orders[:] = [o for o in self.orders if not o.startswith(f"unload {ship} ")]
+        g.ctl(f"unload {ship} all")
+        for k, v in need.items():
+            g.ctl(f"load {ship} {k} {v}")
+            self.budget[k] -= v
+        g.ctl(f"ship-move {ship} {tx} {ty}")
+        self.say(f"  colony: sailing to island {i} ({crops}) with {need}")
+        self.trip = {"kind": "colony", "isl": i, "crops": crops, "t": now, "tries": 0}
+        self.col_at = self.trip_at = now
+        self.col_wait = "the ship is on its way to found it"
+        self.hold.discard("colony")
+        return True
+
+    def colony_trip(self, c: dict) -> None:
+        """colony: the ship lies still off the island: found the Kontor at a place the game offers, unload."""
+        g, ship, now, trip = self.g, self.ship, c["now"], self.trip
+        i = trip["isl"]
+        # the places the game offers, by the free land within ten tiles of each (the land a Kontor takes)
+        rows = parse_map(g.ctl(f"map {i}")) or []
+        sites = sorted(((sum(1 for ty in range(int(y) - 10, int(y) + 11) for tx in range(int(x) - 10, int(x) + 11)
+                             if tile(rows, tx, ty) in ".t"), x, y, what.startswith("ok"), wx, wy)
+                        for x, y, what, wx, wy in re.findall(r"^\s+(\d+) (\d+): ([a-z_ ]+?) \(world (\d+),(\d+)\)",
+                                                             g.ctl(f"kontor-sites {ship} {i} 60"), re.M)), reverse=True)
+        sites = [t for t in sites if t[0] >= 130 and any(tile(rows, int(t[1]) + dx, int(t[2]) + dy) == "~"
+                                                         for dx in range(-4, 5) for dy in range(-4, 5))]
+        at = re.search(r"at world (\d+),(\d+)", g.ctl("ships"))
+        sx, sy = (int(at[1]), int(at[2])) if at else (-99, -99)
+        # only where the ship lies within unloading reach already: it founds from 16 tiles away, also at a
+        # shore it cannot come near, and the cargo then never arrives
+        near = [t for t in sites if t[3] and max(abs(int(t[4]) - sx), abs(int(t[5]) - sy)) <= 5]
+        tried = trip.setdefault("tried", [])
+        rest = [t for t in sites if (t[4], t[5]) not in tried]
+        if not near and rest and len(tried) < 5 and now - trip["t"] < 1200:
+            tried.append((rest[0][4], rest[0][5]))   # sail up to the best place not tried yet
+            g.ctl(f"ship-move {ship} {rest[0][4]} {rest[0][5]}")
+            return
+        if not near:
+            self.say(f"  colony: no place for a Kontor on island {i} the ship can lie at ({len(sites)} places with land)")
+        for _, x, y, _, _, _ in near[:3]:
+            m = re.search(r"new city: island (\d+) city (\d+)", g.ctl(f"found {ship} {i} {x} {y}"))
+            if m:
+                self.col = {"isl": i, "city": int(m[2]), "kontor": (int(x), int(y)), "crops": trip["crops"], "rows": [],
+                            "seen": -9999, "have": {}, "stock": {}, "planted": set(), "replanted": {}, "built_at": -9999,
+                            "lacks": {}}
+                self.marks.setdefault("colony", f"{now // 3600}:{now // 60 % 60:02d}")
+                self.col_wait = "founded"
+                self.say(f"  colony: Kontor founded on island {i} at {x},{y}")
+                # the cargo is unloaded once the ship lies at the new Kontor: it founds from 16 tiles away and
+                # unloads within 5, and the Kontor ordered now takes nothing yet
+                g.ctl(f"ship-move {ship} city {i} {m[2]}")
+                self.trip = {"kind": "fetch", "isl": i, "city": int(m[2]), "t": now}
+                return
+        self.col_bad.add(i)
+        self.col_wait = f"no Kontor could be founded on island {i}"
+        g.ctl(f"ship-move {ship} city {self.island} {self.city}")
+        self.trip = {"back": True, "t": now}
+
+    def fetch_start(self, c: dict) -> bool:
+        """colony: sail for the colony's goods when 8 t wait there, or with what its next plantation lacks."""
+        col, g, now, stock, ship = self.col, self.g, c["now"], c["stock"], self.ship
+        if now - self.fetch_at < 420:
+            return False
+        waiting = sum(t for w, t in col["stock"].items() if w in COLONY)
+        bring = {k: v for k, v in col["lacks"].items()
+                 if stock.get(k, 0) >= v + (self.p["tools_reserve"] + 2 if k == "tools" else 6)}
+        supply = bool(col["lacks"]) and len(bring) == len(col["lacks"]) and now - self.fetch_at > 900
+        if waiting < 8 and not supply:
+            return False
+        self.orders[:] = [o for o in self.orders if not o.startswith(f"unload {ship} ")]
+        g.ctl(f"unload {ship} all")
+        for k, v in bring.items():
+            g.ctl(f"load {ship} {k} {v}")
+            self.budget[k] -= v
+        g.ctl(f"ship-move {ship} city {col['isl']} {col['city']}")
+        self.say(f"  colony: trip for {waiting:.0f} t of goods, bringing {bring}")
+        self.trip = {"kind": "fetch", "isl": col["isl"], "city": col["city"], "t": now}
+        self.fetch_at = self.trip_at = now
+        return True
+
+    def colony_round(self, c: dict) -> None:
+        """colony: once a minute: fields for the plantations that stand, the next plantation from the colony's
+        own stock. The orders go out at once."""
+        col, g, now = self.col, self.g, c["now"]
+        if now - col["seen"] < 55:
+            return
+        col["seen"] = now
+        i, cty = col["isl"], col["city"]
+        a = g.batch([f"cities {i} {cty}", f"production {i}", f"alerts {i}"])
+        m = re.search(r"^stock: (.*)$", a.get(f"cities {i} {cty}", ""), re.M)
+        col["stock"] = {w: float(t) for w, t in re.findall(r"([a-z_]+) ([\d.]+)", m[1])} if m else {}
+        have: dict[str, list[tuple[int, int, int]]] = {}
+        for m in re.finditer(r"^([a-z_0-9]+) at (\d+),(\d+) \(\d+\): [a-z ]+, (\d+)%", a.get(f"production {i}", ""), re.M):
+            have.setdefault(m[1], []).append((int(m[2]), int(m[3]), int(m[4])))
+        col["have"] = have
+        plants = [(name, x, y) for name in FIELD_OF for x, y, _ in have.get(name, [])]
+        orders: list[str] = []
+        for name, x, y in plants:
+            if (x, y) not in col["planted"]:   # the forest in its reach is felled by the map as it is now
+                col["planted"].add((x, y))
+                col["replanted"][(x, y)] = now
+                rows = parse_map(g.ctl(f"map {i}")) or col["rows"]
+                col["rows"] = rows
+                orders.extend(f"demolish {i} {tx} {ty}" for ty in range(y - 2, y + 4) for tx in range(x - 2, x + 4)
+                              if tile(rows, tx, ty) == "T")
+                orders.extend(field_orders(i, rows, FIELD_OF[name], x, y))
+        for m in re.finditer(r"([a-z_]+) at (\d+),(\d+) \(island \d+\): \d+ fields in reach", a.get(f"alerts {i}", "")):
+            pos = (int(m[2]), int(m[3]))
+            if m[1] in FIELD_OF and now - col["replanted"].get(pos, -999) > 600 and col["rows"]:
+                col["replanted"][pos] = now
+                orders.extend(o for o in field_orders(i, col["rows"], FIELD_OF[m[1]], pos[0], pos[1]))
+        for good, (plant, _, _) in COLONY.items():
+            full = col["stock"].get(good, 0) >= 27
+            if full != col.setdefault("off", {}).get(good, False) and (full or col["stock"].get(good, 0) <= 15):
+                col["off"][good] = full
+                orders.extend(f"{'off' if full else 'on'} {i} {x} {y}" for x, y, _ in have.get(plant, []))
+        col["lacks"] = {}
+        wanted = [g_ for g_ in self.col_goods(c) if COLONY[g_][2] in col["crops"]]
+        if wanted and not any(o.startswith(("build", "demolish")) for o in orders) and now - col["built_at"] > 120:
+            good = min(wanted, key=lambda g_: len(have.get(COLONY[g_][0], [])))
+            plant = COLONY[good][0]
+            mine = have.get(plant, [])
+            # as many as the home's use of the good asks for (a fifth more, at 60% of full speed), two at first,
+            # six at most; more than two only once those that stand work
+            limit = min(6, max(2, math.ceil(1.2 * c["need"].get(good, 0.0) / (rate_of(plant) * 0.6))))
+            if len(mine) >= 2 and sum(q[2] for q in mine) / len(mine) < 40:
+                limit = len(mine)
+            gold, tools, wood, bricks = COST[plant]
+            st = col["stock"]
+            if len(mine) < limit:
+                lacks = {k: int(2 * v) for k, v in (("tools", tools), ("wood", wood), ("bricks", bricks)) if st.get(k, 0) < v}
+                if lacks:
+                    col["lacks"] = lacks
+                elif self.budget["gold"] >= gold and (not plants or c["fig"]["balance"] >= 40
+                                                      or c["fig"]["money"] >= 4000):
+                    cmd = self.col_place(plant, [(x, y) for _, x, y in plants])
+                    if cmd:
+                        orders.append(cmd)
+                        self.budget["gold"] -= gold
+                        col["built_at"] = now
+        made = sum(len(have.get(COLONY[g_][0], [])) for g_ in COLONY)
+        if self.verbose and now - col.get("told", -9999) >= 300:
+            col["told"] = now
+            self.say(f"  colony: stock {col['stock']} have { {k: [q[2] for q in v] for k, v in have.items()} } "
+                     f"lacks {col['lacks']} wanted {wanted}")
+        self.col_wait = f"founded, {made} plantations" + (", short of " + "+".join(col["lacks"]) if col["lacks"] else "")
+        if orders:
+            answers = g.batch(orders)
+            if self.verbose:
+                for o, v in answers.items():
+                    if not o.startswith("demolish"):
+                        self.say(f"  colony: {o} -> {first_line(v)[:100]}")
+
+    def col_place(self, plant: str, taken: list[tuple[int, int]]) -> str | None:
+        """colony: the order for the next plantation: the place with the most ground for fields in its reach, six
+        tiles from the others, and a road to the Kontor that keeps off their fields."""
+        col, i = self.col, self.col["isl"]
+        rows = parse_map(self.g.ctl(f"map {i}")) or col["rows"]
+        col["rows"] = rows
+        found = []
+        for m in re.finditer(r"^\s+(\d+) (\d+) \d+ (?:road|no-road) -?\d+\s*$", self.g.ctl(f"sites {plant} {i} 40"), re.M):
+            x, y = int(m[1]), int(m[2])
+            if any(apart((x, y), t) < 6 for t in taken) or apart((x, y), col["kontor"]) < 4:
+                continue
+            found.append((sum(1 for ty in range(y - 2, y + 4) for tx in range(x - 2, x + 4)
+                              if not (x <= tx <= x + 1 and y <= ty <= y + 1) and tile(rows, tx, ty) in ":T"), x, y))
+        fields = {(tx, ty) for px, py in taken for ty in range(py - 2, py + 4) for tx in range(px - 2, px + 4)}
+        for room, x, y in sorted(found, reverse=True)[:6]:
+            if room < 18:
+                break
+            path = way(rows, x, y, 2, 2, fields, ":T")   # over the colony's own land only
+            if path is not None:
+                return f"build {plant} {i} {x} {y}" + (" ; " + road_pieces(i, path) if path else "")
+        self.say(f"  colony: no place for {plant} with a road (best field land: {sorted(found, reverse=True)[:3]})")
+        col["built_at"] = self.now + 480   # asked again in ten minutes
+        return None
 
     def shop_trip(self, c: dict) -> bool:
         """Send the ship to the foreign Kontor that sells the most of what the classes lack. True when it sails."""
@@ -1393,7 +1832,12 @@ class Agent:
         if now - self.natives_at > 600:
             self.natives_at = now
             self.scan_natives(now)
+        if self.trip is None and p["colony"] and c["ship_home"] and self.colony_start(c):
+            return
         if self.trip is None and p["rise"] and c["ship_home"] and now - self.trip_at > 240 and self.shop_trip(c):
+            return
+        if self.trip is None and p["colony"] and c["ship_home"] and now - self.trip_at > 240 \
+                and self.colony_start(c, explore=True):
             return
         if self.trip is None:
             settlers_up = sum(c["people"].get(k, 0) for k in ("settlers", "citizens", "merchants", "aristocrats"))
@@ -1426,6 +1870,26 @@ class Agent:
             self.trip_at = now
             return
         trip = self.trip
+        if trip.get("kind") == "colony":
+            self.colony_trip(c)
+            return
+        if trip.get("kind") == "fetch":
+            if c["ship_at"] == (trip["isl"], trip["city"]):
+                self.say(f"  colony: at the Kontor, unload: {g.ctl(f'unload {ship} all').strip()[:120]}")
+                got = [w for w in COLONY if not g.ctl(f"load {ship} {w} 50").startswith("error")]
+                if got:
+                    self.marks.setdefault("colony goods", f"{now // 3600}:{now // 60 % 60:02d}")
+                self.col["seen"] = -9999
+                g.ctl(f"ship-move {ship} city {self.island} {self.city}")
+                self.trip = {"back": True, "t": now}
+            elif now - trip["t"] > 900:
+                self.say(f"  colony: the ship did not reach the Kontor: {c['ship_at']} {first_line(g.ctl('ships'))[:90]}")
+                g.ctl(f"ship-move {ship} city {self.island} {self.city}")
+                self.trip = {"back": True, "t": now}
+            elif now - trip["t"] > 120 and now - trip.get("again", 0) > 240:
+                trip["again"] = now   # lying still somewhere else: sail up to the Kontor once more
+                g.ctl(f"ship-move {ship} city {trip['isl']} {trip['city']}")
+            return
         if trip.get("kind") == "shop":
             if c["ship_at"] == (trip["isl"], trip["city"]):
                 for w, tons in trip["list"].items():
@@ -1474,6 +1938,8 @@ class Agent:
 
     def start_orders(self, c: dict) -> None:
         self.orders: list[str] = []
+        if c["now"] - self.col_hold_at > 300:
+            self.hold.discard("colony")       # nobody asked for it lately (the ship is away, or the colony stands)
         self.saving: set = set(self.hold)   # key buildings that wait for wood or tools (save_up, own_tools)
         self.budget = {"gold": c["fig"]["money"] - self.p["min_money"],
                        "tools": c["stock"].get("tools", 0.0) - self.p["tools_reserve"],
@@ -1584,6 +2050,8 @@ class Agent:
         b["tools"] -= tools
         b["wood"] -= wood
         b["bricks"] -= bricks
+        if self.p["zone_guard"] and self.guard_of:
+            cmd = self.guarded(name, cmd)
         self.orders.append(cmd or f"build {name} {self.island} auto")
         return True
 
@@ -1617,7 +2085,8 @@ class Agent:
             self.keep_wood = max(self.keep_wood, 8.0)
         self.start_orders(c)
         orders = self.orders
-        if c["ship_home"] and c["ship_other"]:
+        outbound = self.trip is not None and self.trip.get("kind") in ("colony", "fetch")
+        if c["ship_home"] and c["ship_other"] and not outbound:   # not the cargo it has just loaded for the colony
             orders.append(f"unload {ship} all")
         for cls, rate_key in (("settlers", "tax_settlers"), ("citizens", "tax_citizens"),
                               ("merchants", "tax_merchants"), ("aristocrats", "tax_merchants")):
@@ -1679,6 +2148,7 @@ class Agent:
         if p["sheep_keep"]:   # the meadow in a sheep farm's reach (radius 3) stays meadow
             house_sites = [h for h in house_sites if all(apart(h, f) > p["sheep_keep"] for f in farms)]
         self.plan_land(c)
+        self.set_guard(c)
         if p["field_keep"]:
             kept = [(q[0], q[1]) for name in FIELD_FARMS for q in have.get(name, [])] + \
                 [pos for pos, t0 in self.plant_pending.items() if now - t0 < 300] + \
@@ -1698,9 +2168,10 @@ class Agent:
                     # not the fields of a plantation or grain farm: the map draws them like forest
                     fields = {(qx + dx, qy + dy) for name in FIELD_FARMS for qx, qy, _ in have.get(name, [])
                               for dx in range(-2, 4) for dy in range(-2, 4)}
+                    rows_ = self.fresh_rows()
                     orders.extend(f"demolish {island} {tx} {ty}" for ty in range(fy - 3, fy + 5)
                                   for tx in range(fx - 3, fx + 5)
-                                  if tile(self.rows, tx, ty) == "T" and (tx, ty) not in fields)
+                                  if tile(rows_, tx, ty) == "T" and (tx, ty) not in fields)
         kx, ky = self.kontor
         market_list = have.get("marketplace", [])
         self.market_pos = [(kx, ky)] + [(m[0], m[1]) for m in market_list]
@@ -1743,7 +2214,7 @@ class Agent:
             orders.append(f"demolish {island} {bare[0][0]} {bare[0][1]}")
             self.built_at.pop((bare[0][0], bare[0][1]), None)
         good = [s for s in c["f_sites"] if s[2] >= p["min_trees"] and near_market(s, 15)
-                and all(apart(s, f) >= 6 for f in foresters)]
+                and all(apart(s, f) >= 6 for f in foresters) and not self.in_guard(s[0] - 1, s[1] - 1, 4, 4)]
         chosen: list[tuple[int, int, int]] = []
         missing = int(want_f) - len(foresters) + (1 if bare else 0)
         for s in good:
@@ -1779,6 +2250,8 @@ class Agent:
                      and all(apart(t, b) >= 6 for b in self.bad_sheep)]
         else:
             s_all = [t for t in c["s_sites"] if t[2] >= p["min_meadow"]]
+        if self.guard_of:
+            s_all = [t for t in s_all if not self.in_guard(t[0], t[1])]
         meadow = [t for t in s_all if near_market(t, 15)]
         far_meadow = [t for t in s_all if not near_market(t, 15)]
         self.dbg2 = f"sheep {len(sheep)}/{sheep_target} ssites {len(c['s_sites'])} meadow {len(meadow)} far {len(far_meadow)} cloth_short {bool(cloth_short)}"
@@ -1860,7 +2333,7 @@ class Agent:
             size = DATA["buildings"].get(m[1], {}).get("size", [1, 1])
             link = self.connect(pos[0], pos[1], size[0], size[1])
             if link and link[0] != link[1]:
-                orders.append(f"road {island} {link[0][0]} {link[0][1]} {link[1][0]} {link[1][1]}")
+                orders.append(self.road_cmd(link))
             elif p["road_fix"] and not link:
                 # no road found nearby: the game lays one from a free tile beside the building to the nearest
                 # market (it finds the way itself)
@@ -1886,7 +2359,7 @@ class Agent:
             if not self.want("fishers_hut", cmd):
                 break
             if link and link[0] != link[1]:
-                orders.append(f"road {island} {link[0][0]} {link[0][1]} {link[1][0]} {link[1][1]}")
+                orders.append(self.road_cmd(link))
             self.fish_taken.add(spot)
             self.food_k += 1
             self.last_food = now
@@ -1962,6 +2435,8 @@ class Agent:
             self.read_crops()
         self.chain_round(c, near_market)
         self.ship_step(c)
+        if p["colony"] and self.col is not None:
+            self.colony_round(c)
         # tools of our own: mine, smelter, toolmaker (120 settlers unlock them)
         if p["own_tools"] and settlers_up >= 120:
             self.tools_round(c)
@@ -2207,7 +2682,8 @@ class Agent:
                  "citizens": people.get("citizens", 0) > 0, "150 citizens": people.get("citizens", 0) >= 150,
                  "church": bool(have.get("church")), "bathhouse": bool(have.get("bathhouse")),
                  "merchants": people.get("merchants", 0) > 0, "college": bool(have.get("college")),
-                 "theatre": bool(have.get("theatre")), "aristocrats": people.get("aristocrats", 0) > 0}
+                 "theatre": bool(have.get("theatre")), "aristocrats": people.get("aristocrats", 0) > 0,
+                 "ship lost": c["ship_lost"]}
         for step, reached in steps.items():
             if reached:
                 self.marks.setdefault(step, stamp)
@@ -2224,6 +2700,9 @@ class Agent:
         self.flow = {w: [0.0, round(need.get(w, 0.0), 2)] for w in ("food", "cloth", "wool", "wood", "bricks", "alcohol",
                                                                     "tobacco_goods", "spices", "cocoa")}
         for name, places in have.items():
+            if name in MAKES and MAKES[name][0] in self.flow:
+                self.flow[MAKES[name][0]][0] += sum(MAKES[name][1] * util / 100 for _, _, util in places)
+        for name, places in (self.col["have"] if self.col else {}).items():
             if name in MAKES and MAKES[name][0] in self.flow:
                 self.flow[MAKES[name][0]][0] += sum(MAKES[name][1] * util / 100 for _, _, util in places)
         self.flow = {w: [round(a_, 2), b_] for w, (a_, b_) in self.flow.items() if a_ or b_}
@@ -2296,6 +2775,7 @@ class Agent:
         gold_ = re.search(r"taxes (-?\d+), running costs (-?\d+).*?sales (-?\d+), purchases (-?\d+)", state)
         self.timeline.append({"time": f"{self.now // 3600}:{self.now // 60 % 60:02d}", **self.classes(), **{
             k: fig[k] for k in ("money", "balance")}, "why": self.why, "flow": self.flow, "stands": self.stands, "buying": self.buying, "chain": self.chain_wait,
+            "colony": self.col_wait,
             # gold a minute as the game counts it: taxes, running costs, sales, purchases
             "gold": [int(x) for x in gold_.groups()] if gold_ else []})
 
@@ -2355,7 +2835,9 @@ def play(params: dict, seed: int = 42, hours: float = 8.0, verbose: bool = False
         except Bankrupt as e:
             ag.note = f"bankrupt {e}"
         except Exception as e:  # an empty or odd answer of the port must not lose the game's result
-            ag.note = f"error: {type(e).__name__}: {e}"
+            import traceback
+            where = traceback.extract_tb(e.__traceback__)[-1]
+            ag.note = f"error: {type(e).__name__}: {e} ({where.name}, line {where.lineno})"
         state = g.ctl("state")
         fig = figures(state)
         c = ag.classes()

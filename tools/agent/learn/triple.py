@@ -74,7 +74,7 @@ def ledger(name: str, top: int = 6) -> str:
             hours.setdefault(stage, {})[what] = hours.setdefault(stage, {}).get(what, 0.0) + seconds / 3600
     lines = [f"{name}: {len(results)} games"]
     steps = ("100 settlers", "tavern", "school", "citizens", "150 citizens", "church", "bathhouse", "merchants",
-             "college", "theatre", "aristocrats")
+             "college", "theatre", "aristocrats", "colony", "colony goods", "ship lost")
     for step in steps:
         at = sorted(int(t.split(":")[0]) * 60 + int(t.split(":")[1]) for r in results
                     for t in [(r.get("marks") or {}).get(step)] if t)
@@ -99,6 +99,15 @@ def ledger(name: str, top: int = 6) -> str:
     if made:
         lines.append("  made by the towns themselves, of what they used (t/min, mean of the samples): " + ", ".join(
             f"{good} {own / max(use, 0.01):.0%}" for good, (own, use) in made.items() if use > 0))
+    # what the colony waited for at the end of each game
+    waits: dict[str, int] = {}
+    for r in results:
+        last = ((r.get("timeline") or [{}])[-1]).get("colony")
+        if last:
+            waits[last.split(",")[0]] = waits.get(last.split(",")[0], 0) + 1
+    if waits:
+        lines.append("  the colony at the end: " + "; ".join(
+            f"{n} worlds: {what}" for what, n in sorted(waits.items(), key=lambda kv: -kv[1])))
     # the gold a minute by kind, for towns of settlers and for towns with citizens or more
     for label, pick in (("settlers at most", lambda t: t.get("settlers", 0) > 0 and t.get("citizens", 0) + t.get("merchants", 0) == 0),
                         ("citizens or more", lambda t: t.get("citizens", 0) + t.get("merchants", 0) > 0)):
@@ -111,16 +120,48 @@ def ledger(name: str, top: int = 6) -> str:
     return "\n".join(lines)
 
 
+def pairs(first: str, second: str) -> str:
+    """Two stored runs world by world (the games are deterministic: a world the change never touched comes out
+    the same): every world whose score differs, with the colony's state and marks of the second run."""
+    def load(name: str) -> dict:
+        return {r["seed"]: r for k in SETS for path in [HERE / "gates" / f"{name}-{k}.json"] if path.exists()
+                for r in json.loads(path.read_text(encoding="utf-8"))["results"]}
+    a, b = load(first), load(second)
+    rows = []
+    for seed in sorted(set(a) & set(b)):
+        ra, rb = a[seed], b[seed]
+        marks = rb.get("marks") or {}
+        last = (rb.get("timeline") or [{}])[-1]
+        rows.append((rb["score"] - ra["score"], seed, ra["score"], rb["score"], (rb.get("note") or "")[:22],
+                     (last.get("colony") or "")[:46], marks.get("colony"), marks.get("colony goods"), marks.get("ship lost")))
+    lines = [f"{first} -> {second}: {len(rows)} worlds, {sum(1 for r in rows if abs(r[0]) <= 0.01)} identical, "
+             f"sum of the differences {sum(r[0] for r in rows):+.1f}"]
+    for r in sorted(rows):
+        if abs(r[0]) > 0.01:
+            lines.append(f"  {r[1]:5d} {r[2]:6.1f} -> {r[3]:6.1f} {r[4]:22s}| {r[5]:46s} colony {r[6]} goods {r[7]} "
+                         f"ship lost {r[8]}")
+    with_colony = [r for r in rows if r[6]]
+    if with_colony:
+        lines.append(f"  worlds with a colony: {len(with_colony)}, mean difference "
+                     f"{sum(r[0] for r in with_colony) / len(with_colony):+.1f}; the others changed by "
+                     f"{sum(r[0] for r in rows if not r[6]):+.1f} together")
+    return "\n".join(lines)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("name", nargs="+", help="the name the runs are stored under (with --show: several)")
     ap.add_argument("--show", action="store_true", help="only print the stored runs")
+    ap.add_argument("--pairs", action="store_true", help="compare two stored runs world by world: --pairs A B")
     ap.add_argument("--hours", type=float, default=8.0)
     ap.add_argument("--agent", default="full_agent")
     ap.add_argument("--workers", type=int, default=16, help="games at the same time (1.4 GB each)")
     ap.add_argument("--jitter", action="store_true", help="the old way: the same sixteen worlds, min_money moved")
     ap.add_argument("--ledger", action="store_true", help="print where the game hours of the stored runs went")
     args = ap.parse_args()
+    if args.pairs:
+        print(pairs(args.name[0], args.name[1]))
+        return 0
     if args.ledger:
         for name in args.name:
             print(ledger(name))

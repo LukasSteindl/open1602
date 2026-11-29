@@ -741,7 +741,7 @@ So after the bricks it is the citizens' economy: alcohol of the town's own (on t
 else on a second island), running costs (producers standing idle are paid in full), buying by what the purse
 carries, and selling what is left over.
 
-## 2026-11-29/30: the town is to make everything itself; north and south islands
+## 2026-11-29: the town is to make everything itself; north and south islands
 
 Lukas, 2026-11-29: the agent has to produce what its towns use; buying is no long-term strategy. The gold records
 had just said the same: a town of citizens keeps 46 of 614 gold a minute, and what it buys kills it.
@@ -803,7 +803,7 @@ How far the towns are from making everything themselves (kept state, share of us
 5. Before merchants the ledger now names food (29 h), the luxury gate of the second tavern (21 h) and the
    balance gate of the second school and tavern (26 h).
 
-### 2026-11-30: a plan of the land; farms on the place chosen for them
+### 2026-11-29: a plan of the land; farms on the place chosen for them
 
 Two things about where buildings come to stand, both found by reading how the agent gives its orders and then
 looking at single towns:
@@ -841,7 +841,7 @@ cloth (plantations take the sheep's land) and four more bankrupt towns; to be lo
 land is planned the same way.
 
 **Kept state:** as on 2026-11-29 and `exact_farms=1 land_plan=1`; reference `gates/s4-land-{a,b,c}.json` (28.47,
-5 dead of 48), snapshot `snap/landplan_2026-11-30.py`. No aristocrats on any world.
+5 dead of 48), snapshot `snap/landplan_2026-11-29.py`. No aristocrats on any world.
 
 Where it stands against "make everything yourself": food 67%, cloth 61%, alcohol 17%, tobacco goods 18%, spices
 21%, cocoa 0%, tools 0%. Still open, by what the records say:
@@ -853,7 +853,7 @@ Where it stands against "make everything yourself": food 67%, cloth 61%, alcohol
 - Before merchants the ledger names the balance gate of the second school and tavern (44 h), food (24 h) and the
   luxury gate (33 h): gates of the agent's own again, as before citizens.
 
-### 2026-11-30, later: the sheep's meadow in the plan; what did not work; the colony by hand
+### 2026-11-29, later: the sheep's meadow in the plan; what did not work; the colony by hand
 
 `sheep_zone=1` (with `land_plan`): the meadow of the next two sheep farms is set aside like the plantations'
 land (34 of 60 tiles of ground or forest in reach, in a market's reach, eight tiles from other farms, seven from
@@ -862,7 +862,7 @@ the plantations' land); sheep farms are built there first. Kept: cloth made at h
 against 28.47 (28.2 21.2 36.0), 5 dead: the high and the low set have swapped places).
 
 **Kept state:** as before and `sheep_zone=1`; reference `gates/s5-zone-{a,b,c}.json`, snapshot
-`snap/sheepzone_2026-11-30.py`. Made at home: food 69%, cloth 73%, alcohol 19%, tobacco goods 27%, spices 26%.
+`snap/sheepzone_2026-11-29.py`. Made at home: food 69%, cloth 73%, alcohol 19%, tobacco goods 27%, spices 26%.
 Citizens on 37 worlds after 2:27, merchants reached on six, no aristocrats.
 
 The ledger's lines for a step now count only the houses that would take that step, by what each of them lacks
@@ -883,7 +883,7 @@ which five are citizens'; 57% of the settlers' houses out of reach of school or 
 schools and 2.2 taverns; bricks below the 6 t of one rise in 43% of the samples, with 0.6 stonemasons a town; a
 purse of 7,800 gold.
 
-Lukas, 2026-11-30, two hints the game data bear out:
+Lukas, 2026-11-29, two hints the game data bear out:
 
 - Cotton plantations beat sheep: 3.53 t of wool a minute in reach 2 against 2.0 in reach 3, and the weaving mill
   3.53 t of cloth against the hut's 2.0. Both unlock at 200 citizens; cotton grows on south islands only.
@@ -908,3 +908,106 @@ Next, in this order:
    the goods home (`route`).
 3. Bricks of the town's own on every world (four of ten stuck towns have no stonemason).
 4. Reach: what a wide town needs so that its settlers' houses can rise.
+
+### 2026-11-29, evening: the fields' land guarded, a felling bug, the colony
+
+(The sections above dated 2026-11-30 were written on 2026-11-29 as well; the dates are put right.)
+
+**Why the plantations stood a third busy.** Three worlds looked at in minute 300 (`production`, `alerts`, the map
+round each plantation, planting its reach again): the plantations had 9 to 18 of their 28 fields. Of the 32
+tiles round a plantation 7 to 13 lay under roads and 2 to 8 under a chapel, a sheep farm, a weaving hut, a
+workshop, a market. Barren tiles ("does not grow here") were 0 to 12 of 36 on a crop the island grows fully:
+the smaller part. The land had been free when it was set aside (`field_min` 22); it was built over afterwards,
+by the game's own choice of place (`build NAME ISLAND auto X Y`) and by the game's own way for a road between
+two points, which runs straight through.
+
+`zone_guard=1` (kept): the reach of every plantation and grain farm, standing, ordered or set aside, takes
+nothing else. A road is laid piece by piece along a way found round it; a building given to the game as "near
+this point" is put by the agent on the nearest place `find-site` lists outside it, with its road; foresters and
+sheep farms keep off it.
+
+`fell_safe=1` (kept), a bug: trees were felled by a map up to 150 seconds old, and the demolish tool pulls down
+whatever stands on the tile. A plantation or sheep farm built on forest in that time had its own tiles felled and
+was gone, with its 300 gold and 8 t of bricks. The map is now read anew before anything is felled.
+
+| configuration | mean (a b c) | dead | 150 citizens on | merchants on | winery / sugar cane busy | alcohol, cloth, tobacco goods made at home | run |
+|---|---|---|---|---|---|---|---|
+| before (`sheep_zone`) | 25.44 (24.7 33.2 18.4) | 8 | | 6 | 46% / 38% | 19% 73% 27% | `s5-zone` |
+| `zone_guard=1` | 24.61 (18.9 25.9 29.0) | 7 | 23 | 3 | 56% / 56% | 32% 74% 19% | `x1-guard` |
+| and `fell_safe=1` | 26.18 (25.7 21.6 31.2) | 10 | 31 | 8 | 68% / 62% | 38% 80% 7% | `t1-guard` |
+
+Tobacco goods fell to 7%: "no place with enough field land" in twice as many samples. The land round the
+guarded places fills faster, and the plan sets one place aside for tobacco, late. Open.
+
+The games are deterministic: the same parameters give the same 48 results to the digit (`x2-fell`, `x3-ship`
+and `t1-guard` are one run made three times). So two runs can be compared world by world
+(`triple.py --pairs A B`), and a world the change never touched comes out identical. But any change of the
+ship's schedule changes the whole game after it, and one world's result then moves by as much as the whole range
+(seed 606: 119, 35 or bankrupt; seed 89: 0, 44 or 85).
+
+**The colony** (`colony=1`, kept on Lukas's word of 2026-11-29: "Behalte die Kolonien, du brauchst Gewürze. Und
+du willst sie nicht kaufen!"). What the home does not grow at all (wine for alcohol, spices, cocoa) is grown on a
+second island: from 120 settlers, with a stonemason, 3,000 gold, a balance of +100 and 8 t of tools, 13 t of wood
+and 16 t of bricks in store, the ship loads them, founds a Kontor on the best island of known crops that has free
+land and no city of a computer player or the pirates, unloads, and plantations are built from that stock with a
+road to the Kontor and their fields: two a good, then as many as the home's use of the good asks for (six at
+most) once those that stand are 40% busy and the balance is above +40 or the purse above 4,000. The ship fetches
+the goods when 8 t wait (every seven minutes at most) and brings what the next plantation lacks. A good that
+fills the colony's Kontor (27 of 30 t) has its plantations switched off until 15 t are left. Islands of unknown
+crops are explored when the ship has no shopping to do and an empty hold.
+
+What the game and the port taught, each found by a run that failed:
+
+- A Kontor may be founded from 16 tiles away, the ship unloads within 5, and a shore can be one the ship cannot
+  come near: the Kontor is founded only where the ship already lies within 5 tiles of the place.
+- The Kontor ordered now takes nothing in the same moment: the cargo is unloaded a round later.
+- `load SHIP WARE 4.0` is refused: whole tons.
+- The game takes the city of a build order from its first tile. `build-many` over a plantation's reach whose
+  corner lies outside the city is refused as a whole ("outside the city x36"): fields are ordered row by row
+  from the first tile of own land. (The home's planting still uses the one rectangle.)
+- The round's own `unload SHIP all`, queued when the ship came home with cargo, ran after the colony's cargo was
+  loaded in the same round and took it off again; so did it while the ship was still in reach on its way out.
+- Roads only over the colony's own land (`:` and `T`); the game's way crosses another city's land and is refused.
+- Islands with a city of a computer player: in the first version (`y1`), two of ten colonies lost the ship
+  within four minutes of the founding (seeds 606 and 13; seed 13's Kontor was the third city on its island). With
+  such islands left alone, none of the colonies of the later runs did; one ship was lost in `y6`, at 7:55, on a
+  world without a colony.
+- A crop an island grows at half speed bears on about half the tiles (14 of 36 cocoa fields). The game shows a
+  player where (the fertility view of the build tool); the port does not, yet.
+
+| run | what was new | mean (a b c) | dead | colony / with goods | ships lost |
+|---|---|---|---|---|---|
+| `y1-colony` | first version | 21.87 (25.6 14.4 25.6) | 16 | 10 / 6 | 3 |
+| `y4-colony` | cargo arrives, no computer players' islands | 19.60 (22.5 14.3 22.1) | 14 | 12 / 11 | 0 |
+| `y6-colony` | no building freeze for the cargo, exploring after shopping | 20.93 (25.0 18.0 19.8) | 15 | 8 / 6 | 1 |
+| `y7-colony` | Kontor within the ship's reach, islands with free land only | 23.26 (25.4 24.0 20.3) | 14 | 6 / 6 | 0 |
+| `y8-colony` (**kept**) | exploring with an empty hold, plantations by the home's use | 25.92 (27.8 22.1 27.8) | 12 | 6 / 6 | 0 |
+
+**Kept state:** `zone_guard=1 fell_safe=1 colony=1`; reference `gates/y8-colony-{a,b,c}.json` (and
+`gates/t1-guard-*`, the same without the colony), snapshot `snap/colony_2026-11-29.py`. 150 citizens on 29
+worlds, merchants on 9 (median 5:21, against 6:34), a college on 4, 1,073 merchants in all (789), no aristocrats.
+The ledger's "made by the towns themselves" now counts what the colony's plantations make where they stand, not
+what reached the town: spices 48% (27% without the colony), cocoa 54% (2%), alcohol 45%, tobacco goods 19%,
+cloth 82%, food 65%. On the six colony worlds the home's standing order for 6 t of spices still stands, and the
+town still buys the part the colony does not make (seed 42: one spice plantation for a town that uses 2.6 t a
+minute, spices 3% to 67% supplied).
+
+World by world against `t1-guard`: 24 worlds identical. On the six worlds with a colony the score rose by 12.2
+on average (seed 42 from 58 to 125, seed 1515 from 34 to 91, seed 500 from 32 to 61; seed 123 went bankrupt at
+6:45 with four plantations delivering, seed 4181 fell from 90 to 64). The 18 other worlds that changed lost 93
+points together (seed 606 from 119 to bankrupt, seed 202 from 69 to 120). What they have in common is that the
+ship explored for the colony; seed 987, looked at in the log, parts from its twin at minute 83 with the first
+exploring trip and is bankrupt at 4:25 in every run with the colony, a town whose taxes (169) were below its
+costs (185) either way. More than that is not established. By the mean the colony costs nothing (25.9 against
+26.2) and gains nothing yet.
+
+Not done, and open:
+
+1. A colony on more worlds: 14 know no island with free land that grows what they lack (the ship explores only
+   islands already seen), 15 have no stonemason.
+2. Cotton and tobacco from the colony: both need a workshop there (weaving mill from 200 citizens). Not built.
+3. Grain (farms, mills, bakery) in the land plan. Not built; `grain` is still the old switch, off.
+4. Tobacco at home (7 to 19%): more land set aside, earlier, and farther from the markets.
+5. The colony large enough that nothing of its goods is bought, and the standing orders for them ended then.
+6. The colony world that went bankrupt (seed 123): what the colony costs against what it saves.
+7. A lost ship is never replaced (no shipyard); the fertility view on the port, for half-speed crops.
