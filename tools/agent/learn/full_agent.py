@@ -170,6 +170,21 @@ PARAMS: dict[str, tuple[float, float, float, bool]] = {
                                                # stand are under 12% busy; one workshop for what the plantations give
                                                # (never more workshops than plantations), set five tiles off so that
                                                # it does not stand in the fields
+    "land_plan": (0, 1, 1, True),              # 1: the town's land is planned before the town takes it. Every five
+                                               # minutes, for alcohol, tobacco goods and spices the island grows: the
+                                               # best places for their plantations in a market's reach are set aside
+                                               # (two for alcohol, one each for the others, one more per 250
+                                               # settlers, four at most): no house in their reach, no market within
+                                               # seven tiles, the workshop five tiles off. The chains start when the
+                                               # game unlocks them (40 settlers; tobacco and spices at 80) and are
+                                               # built on that land. Seen 2026-11-30: a town of 492 settlers had no
+                                               # plantation after 150 minutes, its field land built over, and the
+                                               # one it got later had a market in its fields
+    "exact_farms": (0, 1, 1, True),            # 1: sheep farms, plantations, grain farms and foresters are built on the
+                                               # very place chosen for its meadow, field land or forest, with a road
+                                               # laid to it. Before, a place no road touched yet was given to the
+                                               # game as "the nearest place to it" (auto), and the game's nearest
+                                               # place with a road lay in the town: the farm then stood among houses
     "field_keep": (0, 1, 1, True),             # 1: no house within a plantation's or grain farm's reach (radius 2:
                                                # its fields), also not round a place a plantation was ordered for in
                                                # the last five minutes; and before a new plantation's fields are
@@ -239,6 +254,9 @@ CHAINS: dict[str, list[tuple[str, str, str | None, str]]] = {
 }
 
 
+# exact_farms: the buildings that live on the land in their reach (meadow, fields, forest)
+EXACT = ("sheep_farm", "cattle_farm", "winery", "sugarcane_plantation", "tobacco_plantation", "spice_plantation",
+         "cocoa_plantation", "cotton_plantation", "grain_farm", "forester")
 # meadow_clear: the farms whose fields stand around them (reach 2) and are not felled as forest
 FIELD_FARMS = ("winery", "sugarcane_plantation", "tobacco_plantation", "spice_plantation", "cocoa_plantation",
                "cotton_plantation", "grain_farm")
@@ -488,6 +506,9 @@ class Agent:
         self.chain_wait: dict = {}       # luxury good -> why the town does not make it itself (timeline)
         self.chain_note: dict = {}       # luxury good -> why its plantation was not built when its turn came
         self.plant_pending: dict = {}    # place a plantation was ordered for -> when (field_keep)
+        self.plan_at = -9999             # land_plan: when the land was last planned
+        self.plan_sites: dict[str, list] = {}   # land_plan: luxury good -> places set aside for its plantations
+        self.plan_tried: dict = {}       # land_plan: place set aside -> how often its plantation was ordered
         self.buying: dict = {}           # good -> [tons, price] of the standing buy orders (timeline)
         self.held: dict[str, int] = {}   # crit_save: building -> when wood and tools were first kept for it
         self.cleared_at: dict = {}       # sheep or cattle farm -> when the forest in its reach was last felled
@@ -855,6 +876,13 @@ class Agent:
         """The order that builds `name` at (x, y): exactly there when a road touches it, else the nearest place."""
         if (x, y) in self.has_road:
             return f"build {name} {self.island} {x} {y}"
+        if self.p["exact_farms"] and name in EXACT:
+            # what lives on the land around it stands on the place chosen for that land, and gets a road laid to it
+            w_, h_ = DATA["buildings"][name]["size"]
+            link = self.connect(x, y, w_, h_)
+            if link:
+                road = "" if link[0] == link[1] else f" ; road {self.island} {link[0][0]} {link[0][1]} {link[1][0]} {link[1][1]}"
+                return f"build {name} {self.island} {x} {y}{road}"
         return f"build {name} {self.island} auto {x} {y}"
 
     def lux_needed(self, good: str, settlers_up: int) -> bool:
@@ -898,6 +926,17 @@ class Agent:
                     "cocoa": 10 ** 6}
         if p["chain_plan"]:
             triggers.update(alcohol=40, tobacco_goods=60, spices=60)
+        if p["land_plan"]:
+            triggers.update(alcohol=40, tobacco_goods=80, spices=80)
+
+        def beside(px: int, py: int) -> str:
+            """Where a plantation's workshop is asked for: five tiles towards the nearest market (land_plan)."""
+            if not p["land_plan"]:
+                return f"{px} {py}"
+            mk = min(self.market_pos, key=lambda m_: apart(m_, (px, py)))
+            dx, dy = mk[0] - px, mk[1] - py
+            far = max(abs(dx), abs(dy), 1)
+            return f"{px + round(5 * dx / far)} {py + round(5 * dy / far)}"
         if people.get("citizens", 0) + people.get("merchants", 0) > 150:
             triggers["cocoa"] = 0
         self.chain_wait = {}
@@ -921,7 +960,7 @@ class Agent:
             if settlers_up < triggers[good]:
                 continue
             opt = next((o for o in options if self.home_crops.get(o[3])), None)
-            if opt is None and p["chain_plan"]:   # a crop at half speed: twice the plantations
+            if opt is None and (p["chain_plan"] or p["land_plan"]):   # a crop at half speed: twice the plantations
                 opt = next((o for o in options if o[3] in self.home_crops), None)
             if opt is None:
                 continue
@@ -968,11 +1007,13 @@ class Agent:
                 else:
                     self.chain_note[good] = "no place with enough field land"
                 return
+            if p["land_plan"] and work:   # a workshop takes what four plantations give at half speed
+                n_work = min(n_work, 1 + len(plants) // 4) if plants else 0
             if p["idle_work"] and work:   # one workshop for every two plantations that work
                 n_work = min(n_work, max(1, sum(1 for q in plants if q[2] >= 30) // 2) if plants else 0)
             if p["chain_fix"]:
                 if work and plants and len(have.get(work, [])) < n_work and c["now"] - self.chain_at.get(good, -999) > 120:
-                    if self.want(work, f"build {work} {island} auto {plants[0][0]} {plants[0][1]}"):
+                    if self.want(work, f"build {work} {island} auto {beside(plants[0][0], plants[0][1])}"):
                         self.chain_at[good] = c["now"]
                     return
                 if plants and sum(q[2] for q in plants) / len(plants) < 30:
@@ -981,24 +1022,36 @@ class Agent:
                 sites = [x for x in self.places(g.ctl(f"sites {plant} {island} 40"))
                          if self.near_road(x[0], x[1], 19) and x[2] >= p["field_min"]]
                 near = [x for x in sites if near_market(x, 13) and all(apart(x, (q[0], q[1])) >= 5 for q in plants)]
+                if p["land_plan"]:   # the land set aside first; a place ordered twice in vain is given up
+                    for z in list(self.plan_sites.get(good, [])):
+                        if any(apart(z, (q[0], q[1])) <= 1 for q in plants):
+                            continue
+                        if self.plan_tried.get(z, 0) >= 2:
+                            self.plan_sites[good].remove(z)
+                            continue
+                        near = [(z[0], z[1], 99)]
+                        self.plan_tried[z] = self.plan_tried.get(z, 0) + (1 if self.budget["gold"] >= COST[plant][0] else 0)
+                        break
                 if near:
                     if self.want(plant, self.at(plant, near[0][0], near[0][1])):
                         self.chain_at[good] = c["now"]
                         self.plant_pending[(near[0][0], near[0][1])] = c["now"]
-                    else:
-                        b_ = self.budget
-                        self.chain_note[good] = "short of " + ("+".join(
-                            k for k, v in zip(("gold", "tools", "wood", "bricks"), COST[plant]) if b_[k] < v)
-                            or "nothing, but something else is being saved for")
+                        return
+                    b_ = self.budget
+                    self.chain_note[good] = "short of " + ("+".join(
+                        k for k, v in zip(("gold", "tools", "wood", "bricks"), COST[plant]) if b_[k] < v)
+                        or "nothing, but something else is being saved for")
                 elif sites:
                     self.market_request = (sites[0][0], sites[0][1])
                     self.chain_note[good] = "the places for it are out of a market's reach"
                 else:
                     self.chain_note[good] = "no place with enough field land"
+                if p["land_plan"]:
+                    continue   # the next good gets its turn
                 return
             if work and plants and len(have.get(work, [])) < n_work and c["now"] - self.chain_at.get(good, -999) > 120:
                 px, py = plants[0][0], plants[0][1]
-                if self.want(work, f"build {work} {island} auto {px} {py}"):
+                if self.want(work, f"build {work} {island} auto {beside(px, py)}"):
                     self.chain_at[good] = c["now"]
                 return
 
@@ -1412,6 +1465,53 @@ class Agent:
         if c["fig"]["money"] < 500 and c["fig"]["balance"] < 0:
             self.budget["gold"] = -10 ** 6   # in debt and still losing: build nothing that costs gold
 
+    def plan_land(self, c: dict) -> None:
+        """land_plan: set aside the places of the plantations the town will want (see PARAMS)."""
+        p, g, now, have = self.p, self.g, c["now"], c["have"]
+        if not p["land_plan"] or now - self.plan_at < 300 or not self.home_crops:
+            return
+        self.plan_at = now
+        settlers_up = sum(c["people"].get(k, 0) for k in ("settlers", "citizens", "merchants", "aristocrats"))
+        farms = [(f[0], f[1]) for k in ("sheep_farm", "cattle_farm") for f in have.get(k, [])]
+        for good in ("alcohol", "tobacco_goods", "spices"):
+            opt = next((o for o in CHAINS[good] if self.home_crops.get(o[3])), None) or \
+                next((o for o in CHAINS[good] if o[3] in self.home_crops), None)
+            if opt is None:
+                continue
+            zone = self.plan_sites.setdefault(good, [])
+            want_n = min(4, (2 if good == "alcohol" else 1) + settlers_up // 250)
+            if len(zone) >= want_n:
+                continue
+            taken = [z for zs in self.plan_sites.values() for z in zs]
+            found = sorted(self.places(g.ctl(f"sites {opt[0]} {self.island} 40")),
+                           key=lambda q: -self.field_room(q[0], q[1]))
+            for x in found:
+                spot = (x[0], x[1])
+                if len(zone) < want_n and self.field_room(x[0], x[1]) >= p["field_min"] and self.near_road(x[0], x[1], 19) \
+                        and any(apart(spot, m) <= 13 for m in self.market_pos) \
+                        and all(apart(spot, m) >= 5 for m in self.market_pos) \
+                        and all(apart(spot, z) >= 7 for z in taken) and all(apart(spot, f) >= 8 for f in farms):
+                    zone.append(spot)
+                    taken.append(spot)
+                    self.say(f"  land set aside for {opt[0]} at {spot} ({self.field_room(x[0], x[1])} tiles for fields)")
+
+    def field_room(self, x: int, y: int) -> int:
+        """land_plan: tiles in a plantation's reach (radius 2) that can carry fields: free ground, and forest, which
+        is felled first. 32 at most."""
+        return sum(1 for ty in range(y - 2, y + 4) for tx in range(x - 2, x + 4)
+                   if not (x <= tx <= x + 1 and y <= ty <= y + 1) and tile(self.rows, tx, ty) in ".:tT")
+
+    def off_zones(self, t: tuple[int, int]) -> tuple[int, int]:
+        """land_plan: the target of a market moved seven tiles off any land set aside."""
+        for z in [z for zs in self.plan_sites.values() for z in zs]:
+            if apart(t, z) < 7:
+                dx, dy = t[0] - z[0], t[1] - z[1]
+                if (dx, dy) == (0, 0):
+                    dx, dy = self.kontor[0] - z[0], self.kontor[1] - z[1]
+                far = max(abs(dx), abs(dy), 1)
+                t = (z[0] + round(7 * dx / far), z[1] + round(7 * dy / far))
+        return t
+
     def hold_for(self, name: str, now: int) -> None:
         """crit_save: nothing else takes wood or tools until `name` is built (fifteen minutes, then as long a rest)."""
         t0 = self.held.get(name)
@@ -1542,9 +1642,11 @@ class Agent:
             house_sites = [h for h in house_sites if all(apart(h, f) > 4 for f in have.get("forester", []))]
         if p["sheep_keep"]:   # the meadow in a sheep farm's reach (radius 3) stays meadow
             house_sites = [h for h in house_sites if all(apart(h, f) > p["sheep_keep"] for f in farms)]
+        self.plan_land(c)
         if p["field_keep"]:
             kept = [(q[0], q[1]) for name in FIELD_FARMS for q in have.get(name, [])] + \
-                [pos for pos, t0 in self.plant_pending.items() if now - t0 < 300]
+                [pos for pos, t0 in self.plant_pending.items() if now - t0 < 300] + \
+                [z for zs in self.plan_sites.values() for z in zs]
             house_sites = [h for h in house_sites if all(apart(h, q) > 3 for q in kept)]
         c["free_house_sites"] = len(house_sites)
         if p["meadow_clear"]:
@@ -1669,6 +1771,8 @@ class Agent:
                     if (tx // 4, ty // 4) not in self.bad_market:
                         target = (tx, ty)
                         break
+            if target is not None and p["land_plan"]:
+                target = self.off_zones(target)
             if target is not None and self.want("marketplace", f"build marketplace {island} auto {target[0]} {target[1]}"):
                 market_pending = True
                 self.pending_market = target
@@ -1700,6 +1804,8 @@ class Agent:
                         full.append((float(m[4]), pos))
             if full:
                 pos = max(full)[1]
+                if p["land_plan"]:
+                    pos = self.off_zones(pos)
                 if self.want("marketplace", f"build marketplace {island} auto {pos[0]} {pos[1]}"):
                     market_pending = True
                     self.pending_market = pos

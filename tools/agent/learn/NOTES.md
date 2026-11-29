@@ -802,3 +802,53 @@ How far the towns are from making everything themselves (kept state, share of us
 4. **Tools**: ore mine, smelter and toolmaker (`own_tools`, built on 2026-11-20, never finished).
 5. Before merchants the ledger now names food (29 h), the luxury gate of the second tavern (21 h) and the
    balance gate of the second school and tavern (26 h).
+
+### 2026-11-30: a plan of the land; farms on the place chosen for them
+
+Two things about where buildings come to stand, both found by reading how the agent gives its orders and then
+looking at single towns:
+
+- **The chosen place was not the place built on.** A sheep farm, plantation or forester was built on the place
+  picked for its meadow, fields or trees only when a road touched that place already. Otherwise the order went
+  out as "the nearest place to it" (`auto`), and the game's nearest place with a road lies in the town.
+  `exact_farms=1` builds on the very place and lays a road to it.
+- **The field land was gone before the plantation's turn came.** Seed 13: a town of 492 settlers had no
+  plantation after 150 minutes; the one it got later had a market in its fields (which the agent itself asks
+  for, to bring the place into a market's reach).
+
+`land_plan=1`: every five minutes, for alcohol, tobacco goods and spices the island grows (also at half speed),
+the best places for their plantations in a market's reach are set aside: two for alcohol, one each for the
+others, one more per 250 settlers, four at most. No house in their reach, no market within seven tiles, the
+workshop five tiles off, one workshop for four plantations. Forest counts as field land (it is felled before
+planting). The chains start when the game unlocks them (40 settlers; tobacco and spices at 80) and are built on
+that land; a good that finds no place no longer holds up the next one.
+
+On the 48 worlds, against the kept state of the day before (`s3-north`: 21.43, 8 dead):
+
+| configuration | mean (a b c) | dead | collapses | citizens at 8 h | merchants | alcohol | tobacco goods | cloth | run |
+|---|---|---|---|---|---|---|---|---|---|
+| `exact_farms=1` | 21.53 (17.8 17.6 29.2) | 8 | 27 | 4,821 | 652 | 17% | 7% | 70% | `t1-exact` |
+| and `land_plan=1`, first version | 23.05 (23.6 22.5 23.2) | 8 | 23 | 6,572 | 275 | 16% | 5% | 67% | `t2-plan` |
+| forest counts, no good holds up the next, half speed | 28.47 (28.2 21.2 36.0) | 5 | 26 | 7,420 | 756 | 17% | 18% | 61% | `t3-plan` |
+| the same with `field_min=16` | 26.20 (24.5 17.0 37.1) | 9 | 33 | 6,769 | 854 | 25% | 33% | 56% | `t4-min16` |
+
+(The last four columns: share of the town's use it makes itself.)
+
+Kept: `exact_farms=1` and `land_plan=1` (`t3-plan`): the fewest bankrupt towns of any state so far, citizens at
+the end on 34 worlds, merchants on five, and tobacco goods made at home for the first time. `field_min=16` (a
+plantation also where only half its fields have room) is not kept: more alcohol and tobacco goods, but less
+cloth (plantations take the sheep's land) and four more bankrupt towns; to be looked at again once the sheep's
+land is planned the same way.
+
+**Kept state:** as on 2026-11-29 and `exact_farms=1 land_plan=1`; reference `gates/s4-land-{a,b,c}.json` (28.47,
+5 dead of 48), snapshot `snap/landplan_2026-11-30.py`. No aristocrats on any world.
+
+Where it stands against "make everything yourself": food 67%, cloth 61%, alcohol 17%, tobacco goods 18%, spices
+21%, cocoa 0%, tools 0%. Still open, by what the records say:
+
+- Alcohol: on 56 game hours of 330 the home grows none (no north island found), 70 h "no place with enough
+  field land", 46 h plantations standing idle. One plantation runs 35 to 45% busy.
+- Cloth fell from 68% to 61% as plantations came: the sheep's meadow is not set aside in the plan yet.
+- Spices and cocoa need the second island.
+- Before merchants the ledger names the balance gate of the second school and tavern (44 h), food (24 h) and the
+  luxury gate (33 h): gates of the agent's own again, as before citizens.

@@ -4,6 +4,7 @@ gates/*.json
 !gates/q0-land-*.json
 !gates/q1-fields-*.json
 !gates/s3-north-*.json
+!gates/s4-land-*.json
 # Earlier versions of full_agent.py kept to replay them, and logs of single games
 snap/
 run/*.txt
