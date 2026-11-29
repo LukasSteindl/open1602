@@ -1109,3 +1109,97 @@ Not done, and open:
    colony's goods.
 5. Towns still wait longest for houses: no place, no wood, or nothing built while the stonemason or the church
    is saved for.
+
+### 2026-11-29, late night: what the first aristocrats need; clothes, gold, exploring
+
+Commit `2c7b7d9c` holds the state above (bread, the colony's workshops). Lukas, after the report that no world has
+aristocrats: clothes and jewellery next, "erobere wenn nötig Inseln von Konkurrenten um an das Gold zu kommen ...
+das Ziel [ist] so viele Aristokraten wie möglich, d.h. alle anderen Spieler zu besiegen", and later "rechne auch
+damit, dass du angegriffen wirst, wenn du die Goldmine hast".
+
+**The game's rule** (`engine/sim/src/consumption.cpp`, `construction.cpp`): a class asks for
+curve[tax] x share x goods / 128 of its goods fully supplied. For aristocrats at the normal tax that is 642 of
+768, 5.02 of 6 goods; an empty class is always at the normal tax. Five goods at 100% are 640: 127 of 128, no
+house rises. **The first aristocrat needs a little jewellery** (2% with the other five full; a few tons in the
+Kontor count as 100% while only waiting houses use them). Once aristocrats exist their tax can be set: at 64 they
+and the houses that follow ask for 3.4 of 6. The bonus that lowers what a class asks for belongs to the palace
+(1,500 aristocrats) and the cathedral (2,500), not to the military castle: no way round. Aristocrats' houses need
+college and theatre in reach (250 and 300 merchants), 3 t tools, 3 t wood, 12 t bricks.
+
+**Where the six merchant worlds of `c1-work` stood**: jewellery 0% on all six, clothes 0% on four; the nearest
+(seed 13) at 102 of 128 with the four luxury goods at 100%. Purses of 13,000 to 43,000 gold unused on three of them; bricks at 0
+with one stonemason on seed 13, wood or tools at 0 on seeds 505 and 606; 40 to 50 settlers' houses out of reach
+of school or tavern on every one of them.
+
+**Where the gold lies** (the ship sent round every island right after the home is chosen, minute 20, all 48
+worlds; `survey_gold.py`, shown by `survey_show.py`): gold at home on 4 worlds, on an
+island with no city on 34, on a natives' island on 8, only where a computer player has a city on 2. Every deposit
+is "small", most on 40x40 islands. Later in the game the free islands are taken: seed 606's was a computer
+player's by minute 330.
+
+**The whole way works by hand** (seed 42, minute 421, the agent not playing): `found` a Kontor 6 tiles from the
+deposit (100 gold, 3 t tools, 6 t wood), unload, `build gold_mine I auto DX DY` built at once (1,000 gold, 10 t
+tools, 20 t wood, 5 t bricks), 8 t of gold in ten minutes, shipped home, `build goldsmith` at home (1,500 gold,
+7 t tools, 2 t wood, 10 t bricks; 250 merchants) works the gold from the home's Kontor: 13 t of jewellery in
+twelve minutes.
+
+**Exploring was half broken.** `ship-move SHIP X Y` to the middle of an island not seen yet stops outside the
+island's rectangle and `explore` is refused ("the ship must lie still at an island ..."). Sailing to a tile just
+inside the rectangle's edge (x+1, y+h/2 and the three others) works from every side; exploring takes under a
+minute; one ship knows the whole world 18 minutes after it left.
+
+Built (switches in `PARAMS`):
+
+- `tailor=1`: from the first merchants (and 200 citizens) a tailor, with 30 t of cloth in store; off above 12 t of
+  clothes or below 15 t of cloth. `tax_arist=64`: the aristocrats' tax once there are some.
+- `tour`: 1 = the ship explores every island in one go (from `tour_at` settlers); 2 = one island at a time when the
+  ship has no errand.
+- `gold=1`: with merchants in town, a gold mine at home where the home has gold, else a Kontor beside a known
+  deposit on an island without a computer player's or pirates' city, Kontor and mine in one trip (13 t tools,
+  26 t wood, 5 t bricks; a marketplace towards the deposit where the mine is refused), the gold fetched from 6 t,
+  a goldsmith at home from 250 merchants, switched off at 20 t of jewellery (a reserve: the mine may be lost).
+  A purse of 8,000 does not wait for the balance or keep a tool reserve, and the ship's shopping takes the tools,
+  wood and bricks the mine waits for. Every minute `threats` is read for the mine's island: marks
+  `ships off the gold`, `gold attacked` (with the player), `gold lost`; a lost Kontor is founded again.
+  `gold_claim=1` founds the Kontor from 150 citizens already.
+
+| run | what | mean (a b c) | dead | merchants in all | notes |
+|---|---|---|---|---|---|
+| `c1-work` | before (commit `2c7b7d9c`) | 32.69 (37.0 14.9 46.1) | 13 | 2,650 | |
+| `d1-gold` | tailor, tax, tour in one go from minute 8, gold (strict) | 29.66 (29.0 13.8 46.2) | 14 | 2,379 | world known on 46 worlds at 0:30, colony on 11 (8); no mine: the purse rule and the tool reserve never let it start; seed 606 at 125 of 128 with bought jewellery |
+| `d2-claim` | gold claimed from 150 citizens, also beside computer players' cities | 23.42 (27.3 10.8 32.1) | 16 | 1,467 | claimed on 15 worlds, no mine; the ship lost on 3, on one of them (seed 7) four minutes after a claim beside a computer player's city. The two changes were made together: what the early claim alone costs is not known |
+| `d3-mine` | claim with merchants, marketplace, watching | 27.41 (29.7 12.9 39.7) | 14 | 1,960 | first mine (seed 202, 7:33, 10 t of gold at home by 8:00); seed 606: Kontor beside a computer player's city at 5:28, armed ships off it at 5:29, the agent's ship sunk at 5:30, 414 merchants gone |
+| `d4-later` | tour from 150 settlers, no Kontor beside computer players | 23.93 (27.9 19.4 24.5) | 15 | 1,132 | no claim (short of tools or wood); on 3 merchant worlds gold only where a computer player has a city |
+| `e1-tailor` | tailor and tax only (`tour=0 gold=0`) | 29.12 (26.2 14.9 46.2) | 14 | 2,005 | 43 worlds identical to `c1-work`; of the five others seed 123 went bankrupt (144 to 0), seed 606 rose to 232 |
+| `e2-tour` | the tour in one go only (`tailor=0 gold=0`) | 26.33 (21.3 24.1 33.6) | 16 | 1,664 | the tour costs about six points: the ship is away for half an hour when the town needs its shopping |
+| `f1-step` | tailor, tax, `tour=2`, gold | 29.43 (27.4 16.9 44.0) | 18 | 2,507 | world known on 12 worlds only (median 5:44), "no gold known" on 6 merchant worlds, no mine; against `e1-tailor` five small towns more bankrupt, none with merchants |
+| `g1-gate` (**working tree**) | and: one island at a time only from 150 citizens; the ship buys 4 t of jewellery and 10 t of clothes, not 30 | 32.45 (30.2 16.7 50.5) | 14 | 2,473 | level with `c1-work`. Seed 1010: mine at 6:05, goldsmith, 15 to 20 t of jewellery from 6:49, **"aristocrats would be at 128 of 128" at 7:30**, and no house rose: no theatre (it had 75 merchants left of 475, 300 unlock it) |
+
+**No aristocrats in any run.** Nothing built here beats `c1-work` by the mean. The four runs with the tour in one
+go lie at 23.4 to 29.7 (`e2-tour`, the tour alone: 26.3); with the scouting gated the mean is back at 32.5. What
+is new and holds: clothes are made (100% on six worlds), the way from the gold to jewellery works in the agent's
+own play on one world and brought the next class to full contentment there, and what stands between the best
+towns and aristocrats is named:
+
+0. **The nearest misses were not gold.** Seed 606 stood at 125 of 128 in `d1-gold` with clothes at 100% and
+   jewellery bought, and cocoa at 0% beside a colony of five plantations (why that colony grows none is not looked
+   at). Seed 1010 was fully content and had no theatre. A few tons of jewellery bought where a Kontor sells it is
+   a bridge that costs little now (4 t an order); which Kontors sell it is not logged yet.
+
+1. **Time.** Merchants come at 3:40 at the earliest and at 5:12 to 6:52 by the median; the mine came at 7:33.
+   Everything for aristocrats has to fit in what is left of eight hours.
+2. **Knowing where the gold is, without losing the ship for half an hour.** `tour=2` is too slow (12 worlds). A
+   second ship (small shipyard: 1,100 gold, 8 t tools, 12 t wood, 3 t bricks, 100 gold a minute) would explore,
+   carry the gold and replace a ship that is sunk.
+3. **Attacks.** A Kontor beside a computer player's city costs the ship within two minutes (the colony's lesson,
+   repeated). On 3 of 9 merchant worlds of `d4-later` the gold lies only where a computer player has a city by
+   then: that gold takes the war (`war.py`; the section "War" at the top: 12 units failed against a walled city,
+   30 to 40 are the estimate, with a castle, weapons from iron, and ships). A watchtower at the mine takes 2 t of
+   cannons, which the agent neither makes nor buys. Foreign soldiers stood on a claimed island once
+   (`d3-mine`, seed 314, an island that was the natives' alone at minute 20): whose they were was not recorded
+   (it is now), so that is not shown to be an attack. The attack that is shown is seed 606's.
+4. **The four luxury goods at once.** Alcohol, tobacco goods, spices and cocoa swing between 0 and 100% from one
+   sample to the next on every merchant world: they arrive by the shipload.
+5. Tools: a mine takes 13 t on board, the town holds about 10.
+
+Not built: the war itself, a shipyard, a watchtower, soldiers.

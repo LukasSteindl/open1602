@@ -84,6 +84,14 @@ PARAMS: dict[str, tuple[float, float, float, bool]] = {
                                                # above settlers pay tax_up (at a low tax a class asks for fewer
                                                # goods), houses make room for public buildings
     "tax_up": (64, 128, 96, True),             # with rise: the tax of citizens, merchants and aristocrats
+    "tax_arist": (64, 128, 64, True),          # the aristocrats' tax once there are some (an empty class is at the
+                                               # normal tax in the game: the first house needs 5.02 of the six goods
+                                               # fully supplied; at 64 the class and the houses that follow ask for
+                                               # 3.4)
+    "tailor": (0, 1, 1, True),                 # 1: a tailor once merchants live in town (clothes are one of the six
+                                               # goods of the aristocrats; 200 citizens unlock it). It takes 2 t of
+                                               # cloth a minute: built with 30 t of cloth in store, switched off
+                                               # above 12 t of clothes or below 15 t of cloth
     "rise_pubs": (0, 1, 0, True),              # with rise: public buildings at their unlock count, paid down to 300 gold
     "rise_buy": (0, 1, 0, True),               # with rise: the ship also buys food and bricks
     "tax_dyn": (0, 1, 0, True),                # with rise: each class pays the highest tax its supply still contents
@@ -196,6 +204,29 @@ PARAMS: dict[str, tuple[float, float, float, bool]] = {
                                                # settlers' houses out of reach of school or tavern
     "col_hold": (0, 1, 0, True),               # 1: while the colony's cargo is short of wood or tools nothing else
                                                # takes them (fifteen minutes, then as long a rest)
+    "tour_at": (0, 600, 150, True),            # tour: the settlers (and above) the town has when the ship leaves; with 0,
+                                               # from minute 8, merchants came an hour and a half later (d1, d3)
+    "tour": (0, 2, 2, True),                   # 2: one island at a time, when the ship has no errand and the town has
+                                               # 150 citizens (it looked at four islands before, and stopped outside
+                                               # those it had not seen). 1: all in one go, from
+                                               # tour_at settlers; six points lost (e2-tour), the ship is away for
+                                               # half an hour when the town needs its shopping.
+                                               # 1: from minute 8 the ship sails to every island whose crops are not
+                                               # known, the nearest first, and explores it (it sails to the edge of
+                                               # the island's rectangle on its side: a ship sent to the middle of an
+                                               # island not seen yet stops outside and "explore" is refused). The
+                                               # crops and the ore and gold of the whole world are known after it
+    "gold": (0, 1, 1, True),                   # 1: jewellery. Once merchants live in town: a gold mine where gold is
+                                               # known and no computer player or pirate has a city (at home, at the
+                                               # colony's Kontor, or at a Kontor founded for it beside the deposit:
+                                               # 13 t of tools, 26 t of wood, 5 t of bricks on board), the ship
+                                               # fetches the gold, and from 250 merchants a goldsmith at home works
+                                               # it (the first aristocrat's house needs a little jewellery)
+    "gold_claim": (0, 1, 0, True),             # gold, 1: the Kontor beside the deposit is founded from 150 citizens,
+                                               # before a computer player takes the island (0: with the first
+                                               # merchants, Kontor and mine in one trip). Tried only together with
+                                               # Kontors beside computer players' cities (d2-claim): on free islands
+                                               # alone it is not measured
     "col_work": (0, 1, 1, True),               # 1 (with colony): the colony also makes what needs a workshop there:
                                                # tobacco goods where the home grows no tobacco, and cloth from
                                                # cotton once 200 citizens unlock the plantation and the weaving
@@ -621,6 +652,16 @@ class Agent:
         self.col_bad: set[int] = set()    # islands where founding failed
         self.col_probed: set[int] = set()
         self.col_wait = ""                # what the colony waits for (for the timeline)
+        self.tour_done = False            # tour: the ship has been round the world
+        self.gold: dict | None = None     # gold: the city with the gold mine away from home (isl, city, dep, mine, stock)
+        self.gold_wait = ""               # gold: what the jewellery waits for (for the timeline)
+        self.gold_at = -9999              # gold: the last look for a place
+        self.gold_fetch_at = -9999
+        self.gold_bad: set[int] = set()   # gold: islands where no Kontor could be founded
+        self.gold_mine = False            # gold: a mine of the player's works somewhere
+        self.gold_off = False
+        self.smith_off = False
+        self.last_smith = -9999
         self.col_at = -9999
         self.fetch_at = -9999
         self.col_hold_at = -9999
@@ -690,6 +731,8 @@ class Agent:
         self.last_report = -999
         self.last_food = -999
         self.last_sheep = -999
+        self.last_tailor = -999
+        self.tailor_off = False
         self.food_k = 0
         self.quarry = ""
         self.last_pub: dict[str, int] = {}
@@ -1495,6 +1538,13 @@ class Agent:
     def start_scout(self, c: dict) -> None:
         """Send the idle ship to the nearest island not seen yet: its crops and its natives' Kontor become known."""
         g, now = self.g, c["now"]
+        if self.p["tour"] == 2:
+            if now >= 480 and not self.tour_done and not c["ship_other"] \
+                    and sum(c["people"].get(k, 0) for k in ("citizens", "merchants", "aristocrats")) >= 150:
+                self.trip = {"kind": "tour", "t": now, "phase": "next", "seen": set(), "one": True}
+                self.trip_at = now
+                self.tour_step(c)
+            return
         if len(self.scouted) >= self.scout_max or now < 480:
             return
         kx, ky = self.kontor
@@ -1614,6 +1664,313 @@ class Agent:
         self.col_wait = "the ship is on its way to found it"
         self.hold.discard("colony")
         return True
+
+    # -- the world tour and the gold
+
+    def tour_step(self, c: dict) -> None:
+        """tour: the ship lies still: explore the island it reached, then sail to the nearest island whose crops
+        are not known; home when none is left (or after 50 minutes)."""
+        g, ship, now, trip = self.g, self.ship, c["now"], self.trip
+        text = g.ctl("islands")
+
+        def line_of(i: int) -> str:
+            return next((ln for ln in text.splitlines() if ln.startswith(f"island {i}:")), "")
+        if trip["phase"] == "sail":
+            if not g.ctl(f"explore {ship}").startswith("error"):
+                trip.update(phase="look", t2=now)
+                return
+            if trip["edges"]:   # not inside the island's rectangle from this side: the next edge
+                tx, ty = trip["edges"].pop(0)
+                g.ctl(f"ship-move {ship} {tx} {ty}")
+                return
+            trip["phase"] = "next"
+        if trip["phase"] == "look":
+            if "unknown" in line_of(trip["isl"]) and now - trip["t2"] < 180:
+                return
+            trip["phase"] = "next"
+        at = re.search(r"at world (\d+),(\d+)", g.ctl("ships"))
+        sx, sy = (int(at[1]), int(at[2])) if at else (0, 0)
+        todo = []
+        for m in re.finditer(r"island (\d+): world (\d+),(\d+) size (\d+)x(\d+), [^\n]*", text):
+            i, x, y, w, h = (int(m[k]) for k in range(1, 6))
+            if i != self.island and i not in trip["seen"] and i not in self.scouted and "unknown" in m[0]:
+                todo.append((max(abs(x + w // 2 - sx), abs(y + h // 2 - sy)), i, x, y, w, h))
+        if trip.get("one") and todo and trip["seen"]:   # one island a trip: home, the next another time
+            g.ctl(f"ship-move {ship} city {self.island} {self.city}")
+            self.trip = {"back": True, "t": now}
+            return
+        if not todo or now - trip["t"] > 3000:
+            self.tour_done = True   # what is left is left: the ship has other work
+            self.say(f"  tour: done, {len(trip['seen'])} islands visited, {len(todo)} left")
+            g.ctl(f"ship-move {ship} city {self.island} {self.city}")
+            self.trip = {"back": True, "t": now}
+            return
+        _, i, x, y, w, h = min(todo)
+        trip["seen"].add(i)
+        self.scouted.add(i)
+        edges = sorted([(x + 1, y + h // 2), (x + w - 2, y + h // 2), (x + w // 2, y + 1), (x + w // 2, y + h - 2)],
+                       key=lambda e: max(abs(e[0] - sx), abs(e[1] - sy)))
+        g.ctl(f"ship-move {ship} {edges[0][0]} {edges[0][1]}")
+        trip.update(isl=i, edges=edges[1:], phase="sail")
+
+    def gold_spots(self, shared: bool = False) -> list[tuple]:
+        """gold: the known gold deposits on islands where no computer player and no pirate has a city (with
+        `shared`: where a computer player has one and no pirate), as (island, world x, world y, width, height,
+        x, y of the deposit on the island)."""
+        foes = set(re.findall(r"^\s+(\d+): [^\n]*?(?:peace none|, computer,)", self.g.ctl("diplomacy"), re.M))
+        out = []
+        for m in re.finditer(r"island (\d+): world (\d+),(\d+) size (\d+)x(\d+), [^\n]*?cities of:([^;\n]*); "
+                             r"known deposits:([^\n]*)", self.g.ctl("islands")):
+            theirs = foes & set(re.findall(r"\d+", m[6].replace("(you)", "")))
+            if bool(theirs) != shared:
+                continue
+            for d in re.findall(r"gold at (\d+),(\d+)", m[7]):
+                out.append((int(m[1]), int(m[2]), int(m[3]), int(m[4]), int(m[5]), int(d[0]), int(d[1])))
+        return out
+
+    def gold_pay(self, c: dict, need: dict) -> bool:
+        """gold: can the town give `need` to the ship now? A purse of 8,000 does not wait for the balance or keep
+        a reserve of tools. Says what is short in gold_wait."""
+        fig, stock = c["fig"], c["stock"]
+        rich = fig["money"] >= 8000
+        if fig["money"] < 3000 or (fig["balance"] < 80 and not rich):
+            self.gold_wait = "the purse or the balance does not carry a gold mine"
+            return False
+        short = [k for k, v in need.items()
+                 if stock.get(k, 0) < v + (0 if rich else self.p["tools_reserve"] if k == "tools" else 2)]
+        if short:
+            self.gold_wait = "short of " + "+".join(short)
+            return False
+        return True
+
+    def gold_start(self, c: dict) -> bool:
+        """gold: send the idle ship at home on the gold's next errand: found the Kontor that claims the deposit
+        (from 150 citizens), carry what the mine takes (once merchants live in town), fetch the gold. True when it
+        sails. (A mine at home is gold_round's.)"""
+        g, now, ship, people = self.g, c["now"], self.ship, c["people"]
+        top = people.get("merchants", 0) + people.get("aristocrats", 0)
+        if self.gold is not None:
+            gold = self.gold
+            if gold["mine"]:
+                if gold["stock"] >= 6 and now - self.gold_fetch_at >= 420:
+                    g.ctl(f"ship-move {ship} city {gold['isl']} {gold['city']}")
+                    self.trip = {"kind": "goldfetch", "isl": gold["isl"], "city": gold["city"], "t": now}
+                    self.gold_fetch_at = self.trip_at = now
+                    return True
+                return False
+            if top <= 0:
+                self.gold_wait = "the deposit is claimed, the mine waits for merchants"
+                return False
+            if gold.get("tries", 0) >= 4 or now - self.gold_at < 300:
+                return False
+            self.gold_at = now
+            # what the mine takes, and the marketplace where the mine was refused, less what lies there already
+            want = {"tools": 10, "wood": 20, "bricks": 5}
+            if gold.get("need_market") and not gold.get("market"):
+                want = {"tools": 14, "wood": 30, "bricks": 5}
+            need = {k: int(math.ceil(v - gold.get("st", {}).get(k, 0))) for k, v in want.items()
+                    if v - gold.get("st", {}).get(k, 0) > 0}
+            if not need:
+                return False   # it lies there: gold_round builds
+            if not self.gold_pay(c, need):
+                return False
+            self.orders[:] = [o for o in self.orders if not o.startswith(f"unload {ship} ")]
+            g.ctl(f"unload {ship} all")
+            for k, v in need.items():
+                g.ctl(f"load {ship} {k} {v}")
+                self.budget[k] -= v
+            g.ctl(f"ship-move {ship} city {gold['isl']} {gold['city']}")
+            self.say(f"  gold: carrying {need} to island {gold['isl']}")
+            self.gold_wait = "the ship carries what the mine takes"
+            self.trip = {"kind": "goldfetch", "isl": gold["isl"], "city": gold["city"], "t": now, "mine": True}
+            self.trip_at = now
+            return True
+        if sum(people.get(k, 0) for k in ("citizens", "merchants", "aristocrats")) < 150 \
+                or (top <= 0 and not self.p["gold_claim"]):
+            self.gold_wait = "waits for merchants"
+            return False
+        if self.gold_mine or now - self.gold_at < 300:
+            return False
+        self.gold_at = now
+        spots = [t for t in self.gold_spots() if t[0] not in self.gold_bad]
+        if any(t[0] == self.island for t in spots):
+            return False   # at home: gold_round builds the mine
+        if not spots:   # beside a computer player's city the ship is sunk within minutes: that gold takes a war
+            self.gold_wait = ("gold only where a computer player has a city: it takes a war" if self.gold_spots(shared=True)
+                              else "no gold known")
+            return False
+        hx, hy = self.home_world()
+        i, x, y, w, h, dx, dy = min(spots, key=lambda t: (not (self.col and self.col["isl"] == t[0]),
+                                                           max(abs(t[1] + t[5] - hx), abs(t[2] + t[6] - hy))))
+        if self.col and self.col["isl"] == i:   # the colony's island has it: no second Kontor
+            self.gold = {"isl": i, "city": self.col["city"], "dep": (dx, dy), "mine": False, "stock": 0.0}
+            self.gold_at = -9999
+            return False
+        need = {"tools": 13, "wood": 26, "bricks": 5} if top > 0 else {"tools": 3, "wood": 6}
+        if not self.gold_pay(c, need):
+            return False
+        self.orders[:] = [o for o in self.orders if not o.startswith(f"unload {ship} ")]
+        g.ctl(f"unload {ship} all")
+        for k, v in need.items():
+            g.ctl(f"load {ship} {k} {v}")
+            self.budget[k] -= v
+        ex, ey = min([(x + 1, y + dy), (x + w - 2, y + dy), (x + dx, y + 1), (x + dx, y + h - 2)],
+                     key=lambda e: abs(e[0] - x - dx) + abs(e[1] - y - dy))
+        g.ctl(f"ship-move {ship} {ex} {ey}")
+        self.say(f"  gold: sailing to island {i}, deposit at {dx},{dy}, with {need}")
+        self.gold_wait = "the ship is on its way to claim the gold"
+        self.trip = {"kind": "gold", "isl": i, "dep": (dx, dy), "t": now, "closer": False, "mine": top > 0}
+        self.trip_at = now
+        return True
+
+    def home_world(self) -> tuple[int, int]:
+        """The world tile of the home's Kontor."""
+        m = re.search(rf"island {self.island}: world (\d+),(\d+)", self.g.ctl("islands"))
+        return (int(m[1]) + self.kontor[0], int(m[2]) + self.kontor[1]) if m else (0, 0)
+
+    def gold_trip(self, c: dict) -> None:
+        """gold: the ship lies still off the island: found the Kontor at the place nearest to the deposit."""
+        g, ship, now, trip = self.g, self.ship, c["now"], self.trip
+        i, (dx, dy) = trip["isl"], trip["dep"]
+        sites = sorted((abs(int(x) - dx) + abs(int(y) - dy), int(x), int(y), what.startswith("ok"), int(wx), int(wy))
+                       for x, y, what, wx, wy in re.findall(r"^\s+(\d+) (\d+): ([a-z_ ]+?) \(world (\d+),(\d+)\)",
+                                                            g.ctl(f"kontor-sites {ship} {i} 60"), re.M))
+        ok = [t for t in sites if t[3]]
+        if not ok and sites and not trip["closer"]:   # the ship lies too far off: up to the place nearest to the gold
+            trip["closer"] = True
+            g.ctl(f"ship-move {ship} {sites[0][4]} {sites[0][5]}")
+            return
+        for _, x, y, _, _, _ in ok[:3]:
+            m = re.search(r"new city: island (\d+) city (\d+)", g.ctl(f"found {ship} {i} {x} {y}"))
+            if m:
+                self.gold = {"isl": i, "city": int(m[2]), "dep": (dx, dy), "mine": False, "stock": 0.0}
+                self.gold_at = -9999
+                self.marks.setdefault("gold claimed", f"{now // 3600}:{now // 60 % 60:02d}")
+                self.say(f"  gold: Kontor founded on island {i} at {x},{y}")
+                g.ctl(f"ship-move {ship} city {i} {m[2]}")
+                self.trip = {"kind": "goldfetch", "isl": i, "city": int(m[2]), "t": now, "mine": trip.get("mine", False)}
+                return
+        self.gold_bad.add(i)
+        self.gold_wait = f"no Kontor could be founded on island {i}"
+        self.say(f"  gold: {self.gold_wait} ({len(sites)} places, {len(ok)} in reach)")
+        g.ctl(f"ship-move {ship} city {self.island} {self.city}")
+        self.trip = {"back": True, "t": now}
+
+    def gold_at_kontor(self, c: dict) -> None:
+        """gold: the ship at the Kontor of the gold: unload, build the mine if there is none, load the gold, home."""
+        g, ship, now, trip, gold = self.g, self.ship, c["now"], self.trip, self.gold
+        if c["ship_at"] == (trip["isl"], trip["city"]):
+            g.ctl(f"unload {ship} all")
+            if not gold["mine"] and trip.get("mine"):
+                dx, dy = gold["dep"]
+                answer = first_line(g.ctl(f"build gold_mine {gold['isl']} auto {dx} {dy}"))
+                self.say(f"  gold: build gold_mine {gold['isl']} auto {dx} {dy} -> {answer[:110]}")
+                if "built 1 of 1" in answer:
+                    gold["mine"] = self.gold_mine = True
+                    self.gold_wait = "the mine works"
+                else:
+                    gold["tries"] = gold.get("tries", 0) + 1
+                    gold["need_market"] = True   # the Kontor's ground does not reach: a marketplace towards it
+                    self.gold_wait = "the mine was refused: " + answer[:60]
+            g.ctl(f"load {ship} gold 50")
+            g.ctl(f"ship-move {ship} city {self.island} {self.city}")
+            self.trip = {"back": True, "t": now}
+        elif now - trip["t"] > 900:
+            g.ctl(f"ship-move {ship} city {self.island} {self.city}")
+            self.trip = {"back": True, "t": now}
+        elif now - trip["t"] > 120 and now - trip.get("again", 0) > 240:
+            trip["again"] = now
+            g.ctl(f"ship-move {ship} city {trip['isl']} {trip['city']}")
+
+    def gold_round(self, c: dict) -> None:
+        """gold: every round: the mine at home where the home has gold, the gold waiting at the mine away from
+        home, the goldsmith at home and its switch."""
+        p, g, now, have, stock, island = self.p, self.g, c["now"], c["have"], c["stock"], self.island
+        people = c["people"]
+        top = people.get("merchants", 0) + people.get("aristocrats", 0)
+        if top <= 0 and not self.gold_mine and self.gold is None:
+            return
+        if have.get("gold_mine"):
+            self.gold_mine = True
+        elif top > 0 and not self.gold_mine and self.gold is None and now - self.last_smith > 300:
+            spot = next((t for t in self.gold_spots() if t[0] == island), None)
+            if spot:   # the home has gold
+                self.last_smith = now
+                if self.want("gold_mine", f"build gold_mine {island} auto {spot[5]} {spot[6]}"):
+                    self.gold_wait = "the mine at home is ordered"
+                else:
+                    self.gold_wait = "the mine at home: short of " + "+".join(
+                        k for k, v in zip(("gold", "tools", "wood", "bricks"), COST["gold_mine"]) if self.budget[k] < v)
+        if self.gold is not None and now - self.gold.get("seen", -9999) >= 55:
+            gold = self.gold
+            gold["seen"] = now
+            i, cty = gold["isl"], gold["city"]
+            a = g.batch([f"cities {i} {cty}", f"production {i}", "threats"])
+            m = re.search(r"^stock: (.*)$", a.get(f"cities {i} {cty}", ""), re.M)
+            st = {w: float(t) for w, t in re.findall(r"([a-z_]+) ([\d.]+)", m[1])} if m else {}
+            gold["stock"] = st.get("gold", 0.0)
+            gold["st"] = st
+            stamp = f"{now // 3600}:{now // 60 % 60:02d}"
+            # attacks: foreign soldiers on the mine's island, armed ships off it; the Kontor gone
+            threats = a.get("threats", "")
+            who = sorted(set(re.findall(rf"soldier \d+ of player (\d+) [^\n]* on island {i} ", threats)))
+            if who:
+                self.marks.setdefault("gold attacked", stamp + " by player " + "+".join(who))
+            if re.search(rf"ship \d+ of player \d+ [^\n]* near island {i}\b", threats):
+                self.marks.setdefault("ships off the gold", stamp)
+            if m is None and not (self.col and self.col["isl"] == i) and a.get(f"cities {i} {cty}", "").startswith("error"):
+                self.marks.setdefault("gold lost", stamp)
+                self.say(f"  gold: the Kontor on island {i} is gone")
+                self.gold, self.gold_mine, self.gold_at = None, bool(have.get("gold_mine")), now
+                self.gold_wait = "the Kontor of the gold was lost"
+                return
+            if top > 0 and not gold["mine"] and gold.get("need_market") and not gold.get("market") \
+                    and st.get("tools", 0) >= 4 and st.get("wood", 0) >= 10 and self.budget["gold"] >= 200:
+                dx, dy = gold["dep"]
+                answer = first_line(g.ctl(f"build marketplace {i} auto {dx} {dy}"))
+                self.say(f"  gold: build marketplace {i} auto {dx} {dy} -> {answer[:110]}")
+                gold["market"] = True   # tried once, built or not
+                if "built 1 of 1" in answer:
+                    gold["tries"] = 0
+                    self.budget["gold"] -= 200
+                    gold["seen"] = now - 50   # the mine in a few seconds, on the new ground
+                    return
+            mines = re.findall(r"^gold_mine at (\d+),(\d+) ", a.get(f"production {i}", ""), re.M)
+            if gold["mine"] and mines:
+                full = gold["stock"] >= 27
+                if full != self.gold_off and (full or gold["stock"] <= 15):
+                    self.gold_off = full
+                    g.batch([f"{'off' if full else 'on'} {i} {x} {y}" for x, y in mines])
+            if top > 0 and not gold["mine"] and gold.get("tries", 0) < 4 and st.get("tools", 0) >= 10 and st.get("wood", 0) >= 20 \
+                    and st.get("bricks", 0) >= 5 and self.budget["gold"] >= 1000:
+                dx, dy = gold["dep"]
+                answer = first_line(g.ctl(f"build gold_mine {i} auto {dx} {dy}"))
+                if "built 1 of 1" in answer:
+                    gold["mine"] = self.gold_mine = True
+                    self.budget["gold"] -= 1000
+                    self.gold_wait = "the mine works"
+                else:
+                    gold["tries"] = gold.get("tries", 0) + 1
+                    gold["need_market"] = True
+                    self.gold_wait = "the mine was refused: " + answer[:60]
+        # the goldsmith at home, from 250 merchants, once gold lies in the Kontor
+        smiths = have.get("goldsmith", [])
+        if not smiths and top >= 250 and stock.get("gold", 0) >= 2 and now - self.last_smith > 180:
+            self.last_smith = now
+            kx, ky = self.kontor
+            if not self.want("goldsmith", f"build goldsmith {island} auto {kx} {ky}"):
+                self.gold_wait = "the goldsmith: short of " + ("+".join(
+                    k for k, v in zip(("gold", "tools", "wood", "bricks"), COST["goldsmith"]) if self.budget[k] < v)
+                    or "nothing, but something else is being saved for")
+        elif smiths:
+            self.gold_wait = f"a goldsmith works, {stock.get('jewellery', 0):.0f} t of jewellery"
+            full = stock.get("jewellery", 0) >= 20   # a reserve at home: the mine may be lost
+            if full != self.smith_off and (full or stock.get("jewellery", 0) <= 10):
+                self.smith_off = full
+                self.orders.extend(f"{'off' if full else 'on'} {island} {x} {y}" for x, y, _ in smiths)
+        elif self.gold_mine:
+            self.gold_wait = f"the mine works, {stock.get('gold', 0):.0f} t of gold at home, " + \
+                ("no goldsmith yet" if top >= 250 else "the goldsmith waits for 250 merchants")
 
     def colony_trip(self, c: dict) -> None:
         """colony: the ship lies still off the island: found the Kontor at a place the game offers, unload."""
@@ -1837,7 +2194,7 @@ class Agent:
                     if offer:
                         self.shops[(int(m[1]), int(m[2]))] = offer
         purse = c["fig"]["money"] - 1500
-        wanted = {w: (40 if w == "alcohol" else 30) for w in self.short
+        wanted = {w: (40 if w == "alcohol" else 4 if w == "jewellery" else 10 if w == "clothes" else 30) for w in self.short
                   if w in ("alcohol", "tobacco_goods", "spices", "cocoa", "clothes", "jewellery") and stock.get(w, 0) < 6}
         cloth_pct = c["supplied"].get("settlers", {}).get("cloth", 100)
         cloth_need = c["need"].get("cloth", 0.0)
@@ -1871,6 +2228,10 @@ class Agent:
                 wanted["cloth"] = 30   # pioneers rise with cloth
             if wanted.keys() & {"wood", "tools", "food", "cloth"}:
                 purse = max(purse, c["fig"]["money"] - 300)
+        if p["gold"] and "short of " in self.gold_wait and c["fig"]["money"] >= 8000:
+            for k in self.gold_wait.split("short of ", 1)[1].split("+"):   # what the gold mine waits for
+                if k in ("tools", "wood", "bricks"):
+                    wanted[k] = 30 if k == "wood" else 20
         if not wanted or purse < 300:
             return False
         weight = {"cloth": 3, "food": 2, "wood": 2, "tools": 2}
@@ -1906,7 +2267,16 @@ class Agent:
         if now - self.natives_at > 600:
             self.natives_at = now
             self.scan_natives(now)
+        if self.trip is None and p["tour"] == 1 and not self.tour_done and c["ship_home"] and now >= 480 \
+                and sum(c["people"].get(k, 0) for k in ("settlers", "citizens", "merchants", "aristocrats")) >= p["tour_at"] \
+                and not c["ship_other"]:
+            self.trip = {"kind": "tour", "t": now, "phase": "next", "seen": set()}
+            self.trip_at = now
+            self.tour_step(c)
+            return
         if self.trip is None and p["colony"] and c["ship_home"] and self.colony_start(c):
+            return
+        if self.trip is None and p["gold"] and c["ship_home"] and self.gold_start(c):
             return
         if self.trip is None and p["rise"] and c["ship_home"] and now - self.trip_at > 240 and self.shop_trip(c):
             return
@@ -1944,6 +2314,15 @@ class Agent:
             self.trip_at = now
             return
         trip = self.trip
+        if trip.get("kind") == "tour":
+            self.tour_step(c)
+            return
+        if trip.get("kind") == "gold":
+            self.gold_trip(c)
+            return
+        if trip.get("kind") == "goldfetch":
+            self.gold_at_kontor(c)
+            return
         if trip.get("kind") == "colony":
             self.colony_trip(c)
             return
@@ -2290,7 +2669,7 @@ class Agent:
             self.keep_wood = max(self.keep_wood, 8.0)
         self.start_orders(c)
         orders = self.orders
-        outbound = self.trip is not None and self.trip.get("kind") in ("colony", "fetch")
+        outbound = self.trip is not None and self.trip.get("kind") in ("colony", "fetch", "gold", "goldfetch")
         if c["ship_home"] and c["ship_other"] and not outbound:   # not the cargo it has just loaded for the colony
             orders.append(f"unload {ship} all")
         for cls, rate_key in (("settlers", "tax_settlers"), ("citizens", "tax_citizens"),
@@ -2317,6 +2696,8 @@ class Agent:
                 continue
             if cls not in self.taxed and people.get(cls, 0) > 0:
                 rate = p["tax_up"] if p["rise"] and cls != "settlers" else p[rate_key]
+                if cls == "aristocrats":
+                    rate = p["tax_arist"]
                 orders.append(f"tax {island} {city} {cls} {rate}")
                 self.taxed.add(cls)
         if p["rise"]:
@@ -2611,6 +2992,19 @@ class Agent:
                     near = farms[0] if step == "grain_mill" or not mills else mills[0]
                     if self.want(step, f"build {step} {island} auto {near[0]} {near[1]}"):
                         self.last_grain = now
+        # clothes for the aristocrats to come
+        if p["tailor"] and people.get("merchants", 0) + people.get("aristocrats", 0) > 0 \
+                and sum(people.get(k, 0) for k in ("citizens", "merchants", "aristocrats")) >= 200:
+            tailors = have.get("tailor", [])
+            want_t = max(1, math.ceil(1.3 * need.get("clothes", 0.0) / rate_of("tailor")))
+            if len(tailors) < want_t and stock.get("cloth", 0) >= 30 and now - self.last_tailor > 300:
+                near = (have.get("weaving_hut") or have.get("weaving_mill") or [(kx, ky, 0)])[0]
+                if self.want("tailor", f"build tailor {island} auto {near[0]} {near[1]}"):
+                    self.last_tailor = now
+            full = stock.get("clothes", 0) >= 12 or stock.get("cloth", 0) < 15
+            if tailors and full != self.tailor_off and (full or stock.get("clothes", 0) <= 6):
+                self.tailor_off = full
+                orders.extend(f"{'off' if full else 'on'} {island} {x} {y}" for x, y, _ in tailors)
         # chapels where houses lack one
         lacking = [h for h in c["houses"] if "chapel" in h["lacks"] or "chapel,church" in h["lacks"]]
         if lacking and (len(lacking) >= 3 or not have.get("chapel")) and houses_n >= p["chapel_at"]:
@@ -2650,6 +3044,8 @@ class Agent:
         self.ship_step(c)
         if p["colony"] and self.col is not None:
             self.colony_round(c)
+        if p["gold"]:
+            self.gold_round(c)
         # tools of our own: mine, smelter, toolmaker (120 settlers unlock them)
         if p["own_tools"] and settlers_up >= 120:
             self.tools_round(c)
@@ -2897,6 +3293,8 @@ class Agent:
                  "merchants": people.get("merchants", 0) > 0, "college": bool(have.get("college")),
                  "theatre": bool(have.get("theatre")), "aristocrats": people.get("aristocrats", 0) > 0,
                  "ship lost": c["ship_lost"], "bakery": bool(have.get("bakery")),
+                 "world known": self.tour_done, "tailor": bool(have.get("tailor")), "gold mine": self.gold_mine,
+                 "jewellery": stock.get("jewellery", 0) >= 1,
                  "bread line": len(have.get("grain_farm", [])) >= 4 and len(have.get("grain_mill", [])) >= 2
                  and bool(have.get("bakery"))}
         for step, reached in steps.items():
@@ -2990,7 +3388,7 @@ class Agent:
         gold_ = re.search(r"taxes (-?\d+), running costs (-?\d+).*?sales (-?\d+), purchases (-?\d+)", state)
         self.timeline.append({"time": f"{self.now // 3600}:{self.now // 60 % 60:02d}", **self.classes(), **{
             k: fig[k] for k in ("money", "balance")}, "why": self.why, "flow": self.flow, "stands": self.stands, "buying": self.buying, "chain": self.chain_wait,
-            "colony": self.col_wait, "bread": self.bread_wait,
+            "colony": self.col_wait, "bread": self.bread_wait, "jewel": self.gold_wait,
             # gold a minute as the game counts it: taxes, running costs, sales, purchases
             "gold": [int(x) for x in gold_.groups()] if gold_ else []})
 

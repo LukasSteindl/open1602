@@ -10,6 +10,8 @@ gates/*.json
 !gates/y8-colony-*.json
 !gates/b4-near-*.json
 !gates/c1-work-*.json
+!gates/e1-tailor-*.json
+!gates/g1-gate-*.json
 # Earlier versions of full_agent.py kept to replay them, and logs of single games
 snap/
 run/*.txt
