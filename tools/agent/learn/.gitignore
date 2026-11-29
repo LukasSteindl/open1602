@@ -1,6 +1,7 @@
 # Results of measuring runs: only the reference of the kept state is in the repository
 gates/*.json
 !gates/s2-ship-*.json
+!gates/q0-land-*.json
 # Earlier versions of full_agent.py kept to replay them, and logs of single games
 snap/
 run/*.txt

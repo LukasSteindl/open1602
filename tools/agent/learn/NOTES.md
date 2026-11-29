@@ -598,3 +598,77 @@ The stages of the day, each played again on the same 48 worlds (8 game hours):
 
 The rise rules alone did not raise the score on 48 worlds (citizens on nine worlds, but two more dead): what they
 gave only showed once the towns stopped dying of their citizens.
+
+## 2026-11-29: a ledger instead of the final score; the meadows grow over
+
+Until here every change was judged by the score after eight hours on 48 worlds: one number a game, good to
+about +-3. That says whether a change helped, never why not. Since today every game also records
+
+- **the ledger** (`ledger` in the result): for every game second, which class the houses would rise to next and
+  what that step waited for (food, a public building and why it is not built, goods, materials), and
+- **the flow** (`flow` in every timeline sample): per good, the tons a minute the town makes itself (full speed
+  times how busy each producer is) against the tons it uses.
+
+`python -I tools/agent/learn/triple.py --ledger NAME` prints both for a stored run, with the times the steps of
+the ladder were reached. Neither is read by a rule; the reference plays the same with them (16.20).
+
+What the ledger of the reference (`p0-ledger`, 48 games, 384 game hours) said:
+
+- 226 game hours were spent on the step up to citizens, and 91 of them at gates of the agent's own: the school
+  or tavern waited for 15 t of luxury goods in store (43 h), for 150 settlers although the game unlocks the school
+  at 100 (22 h), for a balance above its running cost (22 h, with 5,000 gold in the purse and a tavern costing 15
+  a minute), for ten minutes since the last one (4 h). Each of these gates had raised the score when it came in.
+- Once tavern and school stood, the goods kept the houses from rising for only about 12 hours.
+- The towns made 24% of the cloth they used and 60% of the food; the rest was bought.
+
+`pub_first=1` (the first public building of each kind when the game unlocks it) alone: tavern at 1:01 instead of
+2:17 (median), citizens on 36 worlds instead of 29, but the mean fell to 11.68: the towns lost the citizens again.
+Looking at single games showed why, and it was not the citizens: settlers and pioneers swing (424 settlers, then
+80, then 301 ...) with the cloth in the Kontor. On seed 1602 the town had one weaving hut 0-35% busy and no
+sheep farm at all from 4:00; it lived on the 80 t order of cloth until 480 settlers used 2.4 t a minute and the
+store was empty in half an hour.
+
+**The meadows grow over.** The game says it in its alert: "0 meadow tiles, 22 forest tiles in reach: animals need
+open meadow". A farm placed on 32 meadow tiles at 1:00 had none at 3:00: forest grows on the town's free land, and
+markets, roads and houses are built into the farm's reach. Felling the forest in reach (the demolish tool on own
+forest, free of charge) took three farms from 0-4% busy to 55-80% within twelve minutes, wool from 0.08 to 4.1
+t/min (seed 1602, minute 120).
+
+On the 48 worlds (reference 16.20, 6 dead, 68 collapses, cloth made 24%):
+
+| configuration | mean (a b c) | dead | collapses | cloth made | citizens | merchants | run |
+|---|---|---|---|---|---|---|---|
+| `sheep_v2=1 sheep_keep=4 hut_near=6` | 15.79 (18.3 14.2 14.9) | 10 | 52 | 37% | 4,450 | 143 | `p2-zone` |
+| `meadow_clear=1` | 16.90 (18.1 17.4 15.2) | 6 | 44 | 32% | 3,908 | 264 | `p3-clear` |
+| both, and `sheep_plan=1` | 19.61 (20.0 17.7 21.1) | 6 | 32 | 75% | 5,560 | 125 | `p3-clear-zone` |
+| the same and `pub_first=1` | 20.60 (18.5 19.7 23.6) | 7 | 36 | 75% | 5,762 | 406 | `p4-first` |
+
+- `meadow_clear`: every five minutes the own forest in a sheep or cattle farm's reach is felled.
+- `sheep_plan`: sheep farms by the town's use of cloth (0.6 t a minute a farm, a third more than is used, ten at
+  most), a weaving hut for every two farms.
+- `sheep_v2`, `sheep_keep`, `hut_near` were built and dropped on 2026-11-20 on single runs of sixteen worlds;
+  together with the felling they triple the cloth the towns make.
+
+Kept: all five. The land rules are better on all three sets (+3.4, +4.4, +2.4) and by their mechanism (cloth made,
+collapses halved). `pub_first` on top is inside the noise by the mean (-1.5, +2.0, +2.5) and is kept for the
+ladder: church on 15 worlds instead of 6, bathhouse on 10 instead of 4, merchants on 3 (406 people) instead of 2.
+
+**Kept state:** `rise=1 tax_up=96 open_fix=1 weavers_on=1 cloth_hold=80 pub_pace=1 rich_tools=90 ship_base=1
+road_fix=1 meadow_clear=1 sheep_plan=1 sheep_v2=1 sheep_keep=4 hut_near=6 pub_first=1`; reference
+`gates/q0-land-{a,b,c}.json` (20.60, 7 dead of 48, citizens at the end on 28 worlds, merchants on three), snapshot
+`snap/land_2026-11-29.py`. No aristocrats on any world yet.
+
+What the ledger of the kept state says next (`q0-land`): of 190 game hours before citizens, 50 wait for the 6 t of
+bricks of the first tavern, 19 for food, 13 for the school's wood, 12 for a chapel; before merchants the second
+school and tavern wait at the balance gate (27 h), and 11 h pass with no place for a house below 150 citizens.
+
+Also measured that day:
+
+- The simulation alone (`o1602-tool bench`, four players, all computers, only as a measure of time): 27 s and 34
+  MB for eight game hours; a game of the agent takes about 59 s and 1.4 GB. A lean runner would give a factor of
+  two to four, not more: half the time is the computer players' thinking.
+- Four computer players in eight hours on seed 42 (bench, outside any scored game): the best has 575 merchants and
+  200 aristocrats in 46 houses with a colony, the second 750 merchants and 100 aristocrats, the third stays at
+  citizens, the fourth fails. They are given money whenever their purse falls below 3,791 gold, so this is a
+  yardstick for the ladder fitting into eight hours, not a target. Their build order is not read (Lukas,
+  2026-11-29: the agent's plan comes from the rules and the game data, not from the computer players' code).

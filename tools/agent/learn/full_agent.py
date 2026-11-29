@@ -67,7 +67,7 @@ PARAMS: dict[str, tuple[float, float, float, bool]] = {
     "pub_scale": (0.8, 2.5, 1.5, False),       # tavern, school ... come at this multiple of their unlock count
     "barter_every": (300, 1800, 600, True),     # game seconds between ship trips to a natives' Kontor
     "food_v2": (0, 1, 0, True),                # 1: two fishers a round, one per 45 residents
-    "sheep_v2": (0, 1, 0, True),               # 1: meadow counted on the map, farms 7 apart, houses 4 away
+    "sheep_v2": (0, 1, 1, True),               # 1: meadow counted on the map, farms 7 apart, houses 4 away
     "alert_fix": (0, 1, 1, True),              # 1: a market beside producers nobody collects from, roads for huts
     "rich_at": (1500, 40000, 12000, True),     # from this much gold the Kontor asks the free trader for everything
     "cloth_gate": (0, 1, 0, True),             # 1: no new houses while the settlers lack cloth
@@ -121,12 +121,12 @@ PARAMS: dict[str, tuple[float, float, float, bool]] = {
                                                # paid only from cloth beyond 15 minutes of the town's own need (the
                                                # trips took 10 t of cloth every ten minutes: seed 314 lost its cloth
                                                # and half its settlers with a Kontor full of spices)
-    "sheep_keep": (0, 6, 0, True),             # no house within this many tiles of a sheep or cattle farm (0: houses
+    "sheep_keep": (0, 6, 4, True),             # no house within this many tiles of a sheep or cattle farm (0: houses
                                                # may fill its meadow, and the farm then gives no wool)
     "cloth_hold": (0, 150, 80, True),           # tons of cloth the Kontor asks the free trader for at all times (0: the
                                                # old way, which in fact leaves an order of 40 t standing from the
                                                # first minutes, when the purse is above rich_at)
-    "hut_near": (0, 15, 0, True),              # a sheep farm that gives wool gets a weaving hut within this many tiles
+    "hut_near": (0, 15, 6, True),              # a sheep farm that gives wool gets a weaving hut within this many tiles
                                                # (0: the huts all stand by the first farm, out of reach of the others)
     "tools_hold": (0, 100, 0, True),           # tons of tools the Kontor asks the free trader for at all times (0: 30 t
                                                # with a full purse, 10 t below min_money + 1500)
@@ -148,6 +148,21 @@ PARAMS: dict[str, tuple[float, float, float, bool]] = {
                                                # of what the Kontor is asked to hold (cloth_hold, or its room if
                                                # that is less), from 60 settlers on (0: houses come whatever the
                                                # cloth). A town that outgrows its cloth loses its settlers at once
+    "meadow_clear": (0, 1, 1, True),           # 1: every five minutes the forest standing in a sheep or cattle farm's
+                                               # reach is felled (the demolish tool on own forest, free of charge).
+                                               # Seen 2026-11-29: the farms' meadow grows over with forest (32 meadow
+                                               # tiles at 1:00, none at 3:00) and the towns then make a quarter of
+                                               # the cloth they use; felling took three farms from 0-4% busy to
+                                               # 55-80% in twelve minutes
+    "sheep_plan": (0, 1, 1, True),             # 1: as many sheep farms as the town's use of cloth asks for (0.6 t of
+                                               # cloth a minute from a farm on open meadow, a third more than is
+                                               # used now, ten at most), and a weaving hut for every two farms
+    "pub_first": (0, 1, 1, True),              # 1: the first tavern, school, church, bathhouse, college and theatre
+                                               # are built the moment the game unlocks them (50 settlers, 100
+                                               # settlers, 150 citizens ...), whatever pub_scale, pub_pace and the
+                                               # balance say: the ledger of 2026-11-29 showed 91 of the 226 game
+                                               # hours before citizens spent waiting at these gates of the agent's
+                                               # own, with 5,000 gold in the purse (a tavern costs 15 a minute)
     "pub_pace": (0, 1, 1, True),               # 1: a tavern, school, church, bathhouse, college or theatre is built
                                                # only when the balance stays above zero with its running cost, ten
                                                # minutes after the last one, and (beyond the first of its kind)
@@ -183,6 +198,11 @@ COST: dict[str, tuple[float, float, float, float]] = {
     n: (b["build_cost"]["gold"], b["build_cost"]["tools_t"], b["build_cost"]["wood_t"], b["build_cost"]["bricks_t"])
     for n, b in DATA["buildings"].items()}
 
+
+# building -> (the good it makes, tons a minute at full speed)
+MAKES: dict[str, tuple[str, float]] = {
+    n: (b["production"]["ware"], b["production"]["t_per_min_at_full_speed"])
+    for n, b in DATA["buildings"].items() if (b.get("production") or {}).get("ware")}
 
 # good -> options of (plantation, field, workshop or None, crop name in the island's crop list)
 CHAINS: dict[str, list[tuple[str, str, str | None, str]]] = {
@@ -430,6 +450,12 @@ class Agent:
         self.watch = 0                   # the speed of a game someone watches (0: nobody watches, time runs at once)
         self.said = ""
         self.marks: dict[str, str] = {}  # step -> game time it was first reached (result)
+        self.ledger: dict[str, int] = {}  # "class the houses rise to | what it waits for" -> game seconds (result)
+        self.ledger_at: int | None = None
+        self.pub_wait: dict[str, str] = {}  # public building not built this round -> why
+        self.house_wait = ""             # why no house was ordered this round
+        self.cleared_at: dict = {}       # sheep or cattle farm -> when the forest in its reach was last felled
+        self.flow: dict[str, list[float]] = {}  # good -> [tons a minute the town makes, tons a minute it uses]
         self.can_rise = False            # tavern and school stand and the next class would be content (last round)
         self.lux: list[str] = []         # goods ordered from the free trader for the next class (rise)
         self.lux_victims: set = set()    # the buy orders that gave their place to them
@@ -1371,6 +1397,12 @@ class Agent:
         if p["sheep_keep"]:   # the meadow in a sheep farm's reach (radius 3) stays meadow
             house_sites = [h for h in house_sites if all(apart(h, f) > p["sheep_keep"] for f in farms)]
         c["free_house_sites"] = len(house_sites)
+        if p["meadow_clear"]:
+            for fx, fy in farms:
+                if now - self.cleared_at.get((fx, fy), -9999) >= 300:
+                    self.cleared_at[(fx, fy)] = now
+                    orders.extend(f"demolish {island} {tx} {ty}" for ty in range(fy - 3, fy + 5)
+                                  for tx in range(fx - 3, fx + 5) if tile(self.rows, tx, ty) == "T")
         kx, ky = self.kontor
         market_list = have.get("marketplace", [])
         self.market_pos = [(kx, ky)] + [(m[0], m[1]) for m in market_list]
@@ -1438,7 +1470,9 @@ class Agent:
         sheep_target = p["sheep_farms"]
         if cloth_short and settlers_up > 0:
             sheep_target = len(sheep) + 1
-        sheep_target = min(sheep_target, 8)
+        if p["sheep_plan"] and settlers_up > 0:
+            sheep_target = max(sheep_target, math.ceil(1.3 * need.get("cloth", 0) / 0.6))
+        sheep_target = min(sheep_target, 10 if p["sheep_plan"] else 8)
         # meadow as the map shows it now (free land in the window), not the game's score; farms keep 7 tiles apart
         if p["sheep_v2"]:
             s_all = sorted(((x, y, self.window(x, y, ".:")) for x, y, _ in c["s_sites"]), key=lambda t: -t[2])
@@ -1611,7 +1645,7 @@ class Agent:
             if lone and now - self.last_hut > 240 and len(huts) < 6:
                 if self.want("weaving_hut", f"build weaving_hut {island} auto {lone[0][0]} {lone[0][1]}"):
                     self.last_hut = now
-            elif sheep and len(huts) < 1 + len(sheep) // 3:
+            elif sheep and len(huts) < (math.ceil(len(sheep) / 2) if p["sheep_plan"] else 1 + len(sheep) // 3):
                 spot = min(markets, key=lambda mk: apart(mk, sheep[0])) if self.hut_by_market else sheep[0]
                 self.want("weaving_hut", f"build weaving_hut {island} auto {spot[0]} {spot[1]}")
         # plantations and workshops for alcohol, tobacco goods, spices
@@ -1655,14 +1689,31 @@ class Agent:
             store = sum(stock.get(w, 0) for w in ("tobacco_goods", "spices", "alcohol", "cocoa"))
             self.last_any_pub = max([self.last_any_pub] + [t for k, t in self.last_pub.items() if k != "fire"])
             pace_ok = now - self.last_any_pub >= 600 and store >= max(15.0, 15 * use)
+        self.pub_wait = {}
         for pub, cls, at in PUBLIC:
             scale = p["pub_scale"] if cls == "settlers" else p["pub_scale_up"]
-            if p["pub_pace"]:
+            if p["pub_first"] and not have.get(pub):
+                scale = 1.0
+            at_ = at * (1.0 if p["rise"] and p["rise_pubs"] else scale)
+            if up[cls] < at:
+                self.pub_wait[pub] = f"not unlocked ({at} {cls})"
+            elif up[cls] < at_:
+                self.pub_wait[pub] = f"the agent waits for {at_:.0f} {cls}"
+            elif stock.get("bricks", 0) < COST[pub][3]:
+                self.pub_wait[pub] = "bricks"
+            else:
+                b_ = self.budget
+                self.pub_wait[pub] = "+".join(k for k, v in zip(("gold", "tools", "wood"), COST[pub]) if b_[k] < v) \
+                    or "place or pause"
+            if p["pub_pace"] and not (p["pub_first"] and not have.get(pub)):
                 first = not have.get(pub)
                 cost = DATA["buildings"][pub]["running_cost_gold_per_min"]
                 if fig["balance"] < cost or (not pace_ok and not (first and store >= 15.0 and now - self.last_any_pub >= 180)):
+                    if up[cls] >= at_:
+                        self.pub_wait[pub] = "balance below its running cost" if fig["balance"] < cost else \
+                            "luxury goods in store" if store < max(15.0, 15 * use) else "ten minutes since the last one"
                     continue
-            if up[cls] >= at * (1.0 if p["rise"] and p["rise_pubs"] else scale) and stock.get("bricks", 0) >= COST[pub][3]:
+            if up[cls] >= at_ and stock.get("bricks", 0) >= COST[pub][3]:
                 lack = [h for h in c["houses"] if pub in h["lacks"]]
                 if len(lack) >= 3 and now - self.last_pub.get(pub, -999) > 120:
                     best = max(lack, key=lambda h: sum(1 for o in lack if hd(o, h) <= 9))
@@ -1787,6 +1838,12 @@ class Agent:
                 n_houses = max(0, min(n_houses, int(p["max_houses"]) - houses_n))
             for h in house_sites[:n_houses]:
                 orders.append(f"build house {island} {h[0]} {h[1]}")
+            self.house_wait = "houses are being built" if n_houses and house_sites else \
+                "no place for a house" if not house_sites else \
+                "no houses while saving for " + "+".join(sorted(self.saving)) if self.saving else \
+                "no wood for houses" if wood_for_houses < 3 else "no houses (cap or cloth)"
+        else:
+            self.house_wait = "no houses while food or cloth is short"
         if self.verbose and now - self.last_report >= 300:
             self.last_report = now
             m_ = re.search(r"taxes (-?\d+), running costs (-?\d+).*?sales (-?\d+), purchases (-?\d+)", c["state"])
@@ -1847,6 +1904,43 @@ class Agent:
             f"stonemasons {len(have.get('stonemason', []))} (tries {self.stone_tries}), shops {len(self.shops)}" \
             + (f", tool chain {len(have.get('ore_mine', []))}/{len(have.get('ore_smelter', []))}/"
                f"{len(have.get('toolmaker', []))}" + (" (no ore)" if self.no_ore else "") if p["own_tools"] else "")
+        # what the town makes itself (full speed times how busy each producer is) against what it uses
+        self.flow = {w: [0.0, round(need.get(w, 0.0), 2)] for w in ("food", "cloth", "wool", "wood", "bricks", "alcohol",
+                                                                    "tobacco_goods", "spices", "cocoa")}
+        for name, places in have.items():
+            if name in MAKES and MAKES[name][0] in self.flow:
+                self.flow[MAKES[name][0]][0] += sum(MAKES[name][1] * util / 100 for _, _, util in places)
+        self.flow = {w: [round(a_, 2), b_] for w, (a_, b_) in self.flow.items() if a_ or b_}
+        # the ledger: what the step up to the next class waited for since the last round (no rule reads it)
+        if self.ledger_at is not None and now > self.ledger_at:
+            order = ("pioneers", "settlers", "citizens", "merchants", "aristocrats")
+            stage = nxt[1] if nxt else "top"
+            below = c["houses_by"][order.index(stage) - 1] if stage in order[1:] else 0
+            lack_pubs = [(int(n_), names_) for n_, names_ in re.findall(r"(\d+) lack ([a-z_,]+) for the next class",
+                                                                        c["houses_head"])]
+            short = [w for w, pc in re.findall(r"([a-z_]+) (\d+)%", nxt[3]) if int(pc) < 95] if nxt else []
+            cost = next((k["cost_to_reach_this_class"] for k in DATA["classes"] if k["name"] == stage), {})
+            if residents == 0:
+                what = "no residents"
+            elif c["food_pct"] < 100:
+                what = "food"
+            elif any(n_ * 2 >= max(1, below) for n_, _ in lack_pubs):
+                names_ = max(lack_pubs)[1].split(",")
+                pub = next((q for q, _, _ in PUBLIC if q in names_), names_[0])
+                what = f"{pub}: {self.pub_wait.get(pub, 'not built')}"
+                if "not unlocked" in what:
+                    what += ", " + self.house_wait
+            elif nxt and int(nxt[2]) < 128:
+                what = "goods: " + "+".join(sorted(short) or ["?"])
+            elif stock.get("tools", 0) < cost.get("tools_t", 0) or stock.get("bricks", 0) < cost.get("bricks_t", 0) \
+                    or stock.get("wood", 0) < cost.get("wood_t", 0):
+                what = "materials: " + "+".join(k for k, t in (("tools", "tools_t"), ("wood", "wood_t"), ("bricks", "bricks_t"))
+                                                if stock.get(k, 0) < cost.get(t, 0))
+            else:
+                what = "nothing (houses fill and rise)"
+            key = f"{stage} | {what}"
+            self.ledger[key] = self.ledger.get(key, 0) + now - self.ledger_at
+        self.ledger_at = now
         if self.watch:   # one line on the screen for whoever watches: where the town stands, what it waits for
             line = (f"{stamp} Uhr: " + ", ".join(f"{n} {k}" for k, n in (("Pioniere", people.get("pioneers", 0)),
                     ("Siedler", people.get("settlers", 0)), ("Buerger", people.get("citizens", 0)),
@@ -1874,7 +1968,7 @@ class Agent:
         self.next_sample += 1800
         fig = figures(state)
         self.timeline.append({"time": f"{self.now // 3600}:{self.now // 60 % 60:02d}", **self.classes(), **{
-            k: fig[k] for k in ("money", "balance")}, "why": self.why})
+            k: fig[k] for k in ("money", "balance")}, "why": self.why, "flow": self.flow})
 
     def classes(self) -> dict:
         """People per class summed over the player's cities."""
@@ -1937,7 +2031,7 @@ def play(params: dict, seed: int = 42, hours: float = 8.0, verbose: bool = False
         fig = figures(state)
         c = ag.classes()
         res = {**c, "money": fig["money"], "balance": fig["balance"], "score": score_of(c, fig["money"]),
-               "note": ag.note, "marks": ag.marks, "timeline": ag.timeline, "log": ag.log}
+               "note": ag.note, "marks": ag.marks, "ledger": ag.ledger, "timeline": ag.timeline, "log": ag.log}
         return res
     finally:
         if watch and g.proc.poll() is None:

@@ -60,6 +60,48 @@ def summary(name: str) -> str:
             + "  ".join(f"{k} {v}" for k, v in people.items()))
 
 
+def ledger(name: str, top: int = 6) -> str:
+    """Where the game hours of the stored runs went: per class the houses would rise to, what the step waited for
+    (the agents' ledger), and when the steps of the ladder were reached."""
+    results = [r for k in SETS for path in [HERE / "gates" / f"{name}-{k}.json"] if path.exists()
+               for r in json.loads(path.read_text(encoding="utf-8"))["results"]]
+    if not results:
+        return f"{name}: no runs stored"
+    hours: dict[str, dict[str, float]] = {}
+    for r in results:
+        for key, seconds in (r.get("ledger") or {}).items():
+            stage, what = key.split(" | ", 1)
+            hours.setdefault(stage, {})[what] = hours.setdefault(stage, {}).get(what, 0.0) + seconds / 3600
+    lines = [f"{name}: {len(results)} games"]
+    steps = ("100 settlers", "tavern", "school", "citizens", "150 citizens", "church", "bathhouse", "merchants",
+             "college", "theatre", "aristocrats")
+    for step in steps:
+        at = sorted(int(t.split(":")[0]) * 60 + int(t.split(":")[1]) for r in results
+                    for t in [(r.get("marks") or {}).get(step)] if t)
+        if at:
+            mid = at[len(at) // 2]
+            lines.append(f"  {step:<13} on {len(at):>2} worlds, median {mid // 60}:{mid % 60:02d}, first {at[0] // 60}:{at[0] % 60:02d}")
+    for stage in ("settlers", "citizens", "merchants", "aristocrats", "top"):
+        if stage in hours:
+            total = sum(hours[stage].values())
+            lines.append(f"  the step up to {stage}: {total:.0f} game hours waited for")
+            for what, h in sorted(hours[stage].items(), key=lambda kv: -kv[1])[:top]:
+                lines.append(f"      {h:6.1f} h  {what}")
+    # what the towns made themselves of what they used, over the half-hour samples with settlers or more
+    made: dict[str, list[float]] = {}
+    for r in results:
+        for t in r.get("timeline") or []:
+            if t.get("settlers", 0) + t.get("citizens", 0) + t.get("merchants", 0) + t.get("aristocrats", 0) > 0:
+                for good, (own, use) in (t.get("flow") or {}).items():
+                    made.setdefault(good, [0.0, 0.0])
+                    made[good][0] += own
+                    made[good][1] += use
+    if made:
+        lines.append("  made by the towns themselves, of what they used (t/min, mean of the samples): " + ", ".join(
+            f"{good} {own / max(use, 0.01):.0%}" for good, (own, use) in made.items() if use > 0))
+    return "\n".join(lines)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("name", nargs="+", help="the name the runs are stored under (with --show: several)")
@@ -68,7 +110,12 @@ def main() -> int:
     ap.add_argument("--agent", default="full_agent")
     ap.add_argument("--workers", type=int, default=16, help="games at the same time (1.4 GB each)")
     ap.add_argument("--jitter", action="store_true", help="the old way: the same sixteen worlds, min_money moved")
+    ap.add_argument("--ledger", action="store_true", help="print where the game hours of the stored runs went")
     args = ap.parse_args()
+    if args.ledger:
+        for name in args.name:
+            print(ledger(name))
+        return 0
     if args.show:
         for name in args.name:
             print(summary(name))

@@ -9,13 +9,13 @@ minute.
 |---|---|
 | `rule_agent.py` | The opening: 30 game minutes from an empty world, rules with numbers. Also holds `Game`, the class that starts a game and talks to its port. |
 | `full_agent.py` | The whole game: up to eight hours, from the first house towards citizens, merchants and aristocrats. `play(params, seed, hours)` returns the classes, money, score, a timeline and when each step was first reached. |
-| `triple.py` | Judges a change: the sixteen worlds three times, 48 games. |
+| `triple.py` | Judges a change: three sets of sixteen worlds, 48 games. `--ledger` says for a stored run what each step up the ladder waited for, and how much of what the towns use they make themselves. |
 | `gate.py` | One run of the sixteen worlds, world by world, with what holds each back. |
 | `drops.py` | Counts the collapses in stored runs (half an hour in which a quarter of the settlers and citizens go). |
 | `train.py` | An evolution strategy over the numbers of an agent (`--agent rule` or `full`). |
 | `war.py` | An attempt at taking an island by force. It does not win against a walled city (see `NOTES.md`). |
 | `NOTES.md` | What was measured: the game's rules as far as they matter, what was tried, what failed, the open defects. Read the newest section first. |
-| `gates/` | Results of measuring runs (JSON). Only the reference of the kept state (`s2-ship-a/b/c.json`) is in the repository; the runs `NOTES.md` names lie on the machine that made them. |
+| `gates/` | Results of measuring runs (JSON). Only the references of the kept states (`s2-ship-a/b/c.json` of 2026-11-20, `q0-land-a/b/c.json` of 2026-11-29) are in the repository; the runs `NOTES.md` names lie on the machine that made them. |
 | `snap/` | Earlier versions of `full_agent.py`, kept on the machine to replay them (not in the repository; the numbers in `PARAMS` switch every later rule off again). |
 | `run/` | The training run of the opening (`train.csv`, `best.json`). |
 
@@ -43,6 +43,7 @@ played three times:
 python -I tools/agent/learn/triple.py r0                        # the agent as it is: 48 games, 3.5 minutes
 python -I tools/agent/learn/triple.py r1-mine my_rule=1         # the change
 python -I tools/agent/learn/triple.py --show r0 r1-mine         # side by side
+python -I tools/agent/learn/triple.py --ledger r1-mine          # where its game hours went, and why
 ```
 
 It prints the three means and their average, the worlds that ended bankrupt and the collapses by cause
