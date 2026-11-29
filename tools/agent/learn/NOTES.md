@@ -740,3 +740,65 @@ hours of the fourteen bankrupt towns and from the gold records:
 So after the bricks it is the citizens' economy: alcohol of the town's own (on the home island where it grows,
 else on a second island), running costs (producers standing idle are paid in full), buying by what the purse
 carries, and selling what is left over.
+
+## 2026-11-29/30: the town is to make everything itself; north and south islands
+
+Lukas, 2026-11-29: the agent has to produce what its towns use; buying is no long-term strategy. The gold records
+had just said the same: a town of citizens keeps 46 of 614 gold a minute, and what it buys kills it.
+
+Three more records, none read by a rule: `stands` (how many of each building, how busy), `buying` (the standing
+buy orders) and `chain` (per luxury good, why the town does not make it itself) in every timeline sample.
+
+What they showed (`r3-econ`, 48 worlds, the state with `crit_save=1`):
+
+- No single building eats the gold: in a town of citizens (396 residents, 345 gold a minute of running costs)
+  markets cost 43, schools 42, fishers 42 (8.4 of them, 46% busy), taverns 32, six chapels 30, fire stations 28.
+- Plantations hardly exist: 0.3 spice plantations, 0.2 distilleries (6% busy) in the average town of citizens.
+- **Why: the islands come in two kinds.** A north island grows grain, tobacco, sugar cane and wine; a south island
+  grain, spices, cotton and cocoa (each crop at full or at half speed). The agent took the nearest good island,
+  mostly a south one: in 235 of 322 game hours with 40 settlers or more the home grew neither alcohol nor
+  tobacco at all. Crops are only known once the ship has explored the island (the ship panel's order, 105 s).
+
+`home_crops=300`: every island looked at for the home is explored first, and its crops count in its score (300
+for alcohol, 200 for tobacco, 100 for spices, half for a crop at half speed); an island is taken without looking
+further only when it grows alcohol at full speed.
+
+`field_keep=1`: no house within a plantation's reach, and the forest there is felled before the first fields are
+planted. Plantations stood a quarter busy, the game's alert saying "7 fields in reach (radius 2): plant more
+fields": houses, roads, markets and the plantation's own workshop stand where the fields should be.
+
+`chain_plan=1`: the chains start when the game unlocks them (40 settlers), also on half-speed crops, plantations
+by what the town uses, workshops by what the plantations give and set five tiles off.
+
+All with `crit_save=1`, on the 48 worlds:
+
+| configuration | mean (a b c) | dead | citizens at 8 h | merchants | alcohol made | tobacco goods made | run |
+|---|---|---|---|---|---|---|---|
+| `crit_save=1` alone | 15.36 (19.9 8.8 17.4) | 14 | 3,657 | 499 | 4% | 1% | `r3-econ` |
+| and `home_crops=300` | 23.49 (18.1 19.9 32.4) | 9 | 6,074 | 757 | 11% | 10% | `r4-north` |
+| and `field_keep=1` | 21.43 (19.7 19.1 25.5) | 8 | 6,921 | 99 | 14% | 9% | `r5-fields` |
+| and `chain_plan=1` | 21.12 (19.0 19.6 24.8) | 11 | 5,740 | 419 | 22% | 4% | `r6-chain` |
+
+Kept: `crit_save=1`, `home_crops=300`, `field_keep=1`. With a north home the fast ladder no longer costs towns
+(8 or 9 bankrupt, as before `crit_save`), and citizens stand on 41 worlds after 2:26 (median). `field_keep` is
+kept for what it does, not for its numbers (wineries 26% -> 37% busy, the rest inside the noise). `chain_plan` is
+not kept: alcohol rose, tobacco fell (it only gets its turn when alcohol wants nothing), three more towns died.
+
+**Kept state:** `rise=1 tax_up=96 open_fix=1 weavers_on=1 cloth_hold=80 pub_pace=1 rich_tools=90 ship_base=1
+road_fix=1 meadow_clear=1 sheep_plan=1 sheep_v2=1 sheep_keep=4 hut_near=6 pub_first=1 crit_save=1 home_crops=300
+field_keep=1`; reference `gates/s3-north-{a,b,c}.json` (21.43, 8 dead of 48), snapshot `snap/north_2026-11-29.py`.
+No aristocrats on any world; merchants at the end on few.
+
+How far the towns are from making everything themselves (kept state, share of use made at home): food 63%, cloth
+68%, alcohol 14%, tobacco goods 9%, spices 5%, cocoa 0%, tools 0%. What stands in the way, in the order to take:
+
+1. **Land.** Plantations, like the sheep farms before, are set into the town and lose their fields to it; one
+   plantation gives a quarter to a half of full speed. The town needs a plan of its land made at the founding
+   (where houses go, where fields, meadow and forest stay), instead of every rule placing its building by `auto`.
+2. **A second island.** Spices and cocoa do not grow on a north home at all (267 of 329 game hours: "the island
+   does not grow it"). They need a Kontor on a south island, plantations there and the ship carrying the goods
+   home; merchants cannot be kept without them.
+3. **Food and cloth to 100%**, by the town's use as `sheep_plan` does for sheep (fishers stand 46% busy).
+4. **Tools**: ore mine, smelter and toolmaker (`own_tools`, built on 2026-11-20, never finished).
+5. Before merchants the ledger now names food (29 h), the luxury gate of the second tavern (21 h) and the
+   balance gate of the second school and tavern (26 h).

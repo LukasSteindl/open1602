@@ -157,7 +157,26 @@ PARAMS: dict[str, tuple[float, float, float, bool]] = {
     "sheep_plan": (0, 1, 1, True),             # 1: as many sheep farms as the town's use of cloth asks for (0.6 t of
                                                # cloth a minute from a farm on open meadow, a third more than is
                                                # used now, ten at most), and a weaving hut for every two farms
-    "crit_save": (0, 1, 0, True),              # 1: what the ladder cannot go on without gets the wood and tools
+    "home_crops": (0, 400, 300, True),           # what an island's crops add to its score when the home is chosen:
+                                               # this much for alcohol (wine or sugar cane), two thirds of it for
+                                               # tobacco, a third for spices; half of each for a crop at half speed.
+                                               # 2026-11-29: on three quarters of the homes neither alcohol nor
+                                               # tobacco grows at all, and the towns buy what the citizens ask for
+    "chain_plan": (0, 1, 0, True),             # 1: the town makes what it uses of alcohol, tobacco goods and spices:
+                                               # the chain starts when the game unlocks it (40 settlers; tobacco and
+                                               # spices at 60), also on a crop the island grows at half speed;
+                                               # plantations are planned at 45% of full speed for a fifth more than
+                                               # is used, another one six minutes after the last unless those that
+                                               # stand are under 12% busy; one workshop for what the plantations give
+                                               # (never more workshops than plantations), set five tiles off so that
+                                               # it does not stand in the fields
+    "field_keep": (0, 1, 1, True),             # 1: no house within a plantation's or grain farm's reach (radius 2:
+                                               # its fields), also not round a place a plantation was ordered for in
+                                               # the last five minutes; and before a new plantation's fields are
+                                               # planted the forest in its reach is felled. 2026-11-29: plantations
+                                               # stood a quarter busy with 7 to 21 of their 32 fields ("plant more
+                                               # fields"), houses all around them
+    "crit_save": (0, 1, 1, True),              # 1: what the ladder cannot go on without gets the wood and tools
                                                # first: while the first stonemason (with its quarry) or the first
                                                # tavern, school, church ... is short of wood or tools and the gold
                                                # is there, no house and nothing else that takes them is built, for
@@ -465,6 +484,11 @@ class Agent:
         self.pub_wait: dict[str, str] = {}  # public building not built this round -> why
         self.house_wait = ""             # why no house was ordered this round
         self.stone_wait = ""             # why the town has no working stonemason
+        self.stands: dict = {}           # building -> [how many, how busy on average] (timeline)
+        self.chain_wait: dict = {}       # luxury good -> why the town does not make it itself (timeline)
+        self.chain_note: dict = {}       # luxury good -> why its plantation was not built when its turn came
+        self.plant_pending: dict = {}    # place a plantation was ordered for -> when (field_keep)
+        self.buying: dict = {}           # good -> [tons, price] of the standing buy orders (timeline)
         self.held: dict[str, int] = {}   # crit_save: building -> when wood and tools were first kept for it
         self.cleared_at: dict = {}       # sheep or cattle farm -> when the forest in its reach was last felled
         self.flow: dict[str, list[float]] = {}  # good -> [tons a minute the town makes, tons a minute it uses]
@@ -578,6 +602,7 @@ class Agent:
             cands.append((max(abs(tx - sx), abs(ty - sy)), i, tx, ty, w, h))
         cands.sort()
         best = None
+        best_alcohol = False
         p_good = self.p["good_island"]
         free_seen = 0
         for d, i, tx, ty, w, h in cands[:8]:
@@ -600,11 +625,24 @@ class Agent:
             score = q + (60 if flat.count("^") >= 4 else -300) + (30 if flat.count("O") >= 4 else 0) - 0.7 * d
             if centre and not any(x[2] >= self.p["min_meadow"] and apart(x, centre) <= 14 for x in sheep):
                 score -= 400
+            crops = {}
+            if self.p["home_crops"]:
+                # the ship lies at the island and explores it (the ship panel's order, 105 seconds): what grows there
+                if not g.ctl(f"explore {self.ship}").startswith("error"):
+                    self.advance(110)
+            cm = re.search(rf"island {i}: .*?crops: (.*?); cities", g.ctl("islands"))
+            if cm and "unknown" not in cm[1]:
+                crops = {w_.replace("(half)", ""): 0.5 if "(half)" in w_ else 1.0 for w_ in cm[1].split() if w_ != "none"}
+            if self.p["home_crops"]:
+                score += self.p["home_crops"] * (max(crops.get("wine", 0), crops.get("sugar", 0))
+                                                 + crops.get("tobacco", 0) * 2 / 3 + crops.get("spices", 0) / 3)
             self.say(f"island {i}: distance {d}, quality {q:.0f}, sheep sites {n_sheep}, rock {flat.count('^')}, "
-                     f"ore {flat.count('O')}, score {score:.0f}")
+                     f"ore {flat.count('O')}, crops {crops}, score {score:.0f}")
             if centre and (best is None or score > best[0]):
                 best = (score, i, w, h, rows, centre, sheep, forest)
-            if best is not None and best[0] >= p_good:
+                best_alcohol = max(crops.get("wine", 0), crops.get("sugar", 0)) >= 1.0
+            # good enough: taken without looking further (with home_crops only an island that grows alcohol)
+            if best is not None and best[0] >= p_good and (best_alcohol or not self.p["home_crops"]):
                 break
         if best is None:
             return False
@@ -846,6 +884,9 @@ class Agent:
                 if (name, x, y) not in self.planted:
                     self.planted.add((name, x, y))
                     self.replanted[(x, y)] = c["now"]
+                    if p["field_keep"]:   # no field is planted yet: what the map draws as forest here is forest
+                        orders.extend(f"demolish {island} {tx} {ty}" for ty in range(y - 2, y + 4)
+                                      for tx in range(x - 2, x + 4) if tile(self.rows, tx, ty) == "T")
                     orders.append(f"build-many {field} {island} {x - 2} {y - 2} {x + 3} {y + 3}")
             # a plantation the game says has too few fields: plant again (land may have become free), every 5 minutes
             for m in re.finditer(rf"{name} at (\d+),(\d+) \(island \d+\): \d+ fields in reach", c["alerts"]):
@@ -855,12 +896,33 @@ class Agent:
                     orders.append(f"build-many {field} {island} {x - 2} {y - 2} {x + 3} {y + 3}")
         triggers = {"alcohol": p["alcohol_at"], "tobacco_goods": p["luxury_at"], "spices": p["luxury_at"],
                     "cocoa": 10 ** 6}
+        if p["chain_plan"]:
+            triggers.update(alcohol=40, tobacco_goods=60, spices=60)
         if people.get("citizens", 0) + people.get("merchants", 0) > 150:
             triggers["cocoa"] = 0
+        self.chain_wait = {}
+        for good, options in CHAINS.items():
+            grows = [o[3] + ("" if self.home_crops[o[3]] else " (half)") for o in options if o[3] in self.home_crops]
+            built = [(o[0], have[o[0]]) for o in options if have.get(o[0])]
+            if built:
+                busy = sum(q[2] for _, v in built for q in v) // sum(len(v) for _, v in built)
+                works = [o[2] for o in options if o[2] and have.get(o[0])]
+                self.chain_wait[good] = (f"plantations stand idle ({busy}% busy)" if busy < 30 else
+                                         "no workshop" if works and not any(have.get(w) for w in works) else "runs")
+            elif not grows:
+                self.chain_wait[good] = "the island does not grow it"
+            elif all(g_.endswith("(half)") for g_ in grows):
+                self.chain_wait[good] = "the island grows it at half speed only"
+            elif settlers_up < triggers[good]:
+                self.chain_wait[good] = f"waits for {triggers[good]:.0f} settlers"
+            else:
+                self.chain_wait[good] = "no plantation: " + (self.chain_note.get(good) or "its turn has not come")
         for good, options in CHAINS.items():
             if settlers_up < triggers[good]:
                 continue
             opt = next((o for o in options if self.home_crops.get(o[3])), None)
+            if opt is None and p["chain_plan"]:   # a crop at half speed: twice the plantations
+                opt = next((o for o in options if o[3] in self.home_crops), None)
             if opt is None:
                 continue
             plant, field, work, crop = opt
@@ -871,6 +933,41 @@ class Agent:
                        if work else 1.0)
             n_plant = math.ceil(demand * raw_per / (rate_of(plant) * eff))
             plants = have.get(plant, [])
+            if p["chain_plan"]:
+                speed = 0.45 * (1.0 if self.home_crops.get(crop) else 0.5)
+                n_plant = min(8, math.ceil(demand * raw_per / (rate_of(plant) * speed)))
+                given = sum(rate_of(plant) * q[2] / 100 for q in plants)   # tons of the crop a minute, as busy as they are
+                n_work = min(len(plants), max(1, math.ceil(given / (rate_of(work) * raw_per)))) if work and plants else 0
+                works = have.get(work, []) if work else []
+                if work and len(works) < n_work and c["now"] - self.chain_at.get(good + " work", -999) > 120:
+                    px, py = plants[len(works) % len(plants)][0], plants[len(works) % len(plants)][1]
+                    mk = min(self.market_pos, key=lambda m_: apart(m_, (px, py)))
+                    dx, dy = mk[0] - px, mk[1] - py
+                    far = max(abs(dx), abs(dy), 1)
+                    if self.want(work, f"build {work} {island} auto {px + round(5 * dx / far)} {py + round(5 * dy / far)}"):
+                        self.chain_at[good + " work"] = c["now"]
+                    return
+                busy = sum(q[2] for q in plants) / len(plants) if plants else 100
+                if len(plants) >= n_plant or busy < 12 or c["now"] - self.chain_at.get(good, -999) <= 360:
+                    continue
+                sites = [x for x in self.places(g.ctl(f"sites {plant} {island} 40"))
+                         if self.near_road(x[0], x[1], 19) and x[2] >= p["field_min"]]
+                near = [x for x in sites if near_market(x, 13) and all(apart(x, (q[0], q[1])) >= 6 for q in plants)]
+                if near:
+                    if self.want(plant, self.at(plant, near[0][0], near[0][1])):
+                        self.chain_at[good] = c["now"]
+                        self.plant_pending[(near[0][0], near[0][1])] = c["now"]
+                    else:
+                        b_ = self.budget
+                        self.chain_note[good] = "short of " + ("+".join(
+                            k for k, v in zip(("gold", "tools", "wood", "bricks"), COST[plant]) if b_[k] < v)
+                            or "nothing, but something else is being saved for")
+                elif sites:
+                    self.market_request = (sites[0][0], sites[0][1])
+                    self.chain_note[good] = "the places for it are out of a market's reach"
+                else:
+                    self.chain_note[good] = "no place with enough field land"
+                return
             if p["idle_work"] and work:   # one workshop for every two plantations that work
                 n_work = min(n_work, max(1, sum(1 for q in plants if q[2] >= 30) // 2) if plants else 0)
             if p["chain_fix"]:
@@ -887,8 +984,17 @@ class Agent:
                 if near:
                     if self.want(plant, self.at(plant, near[0][0], near[0][1])):
                         self.chain_at[good] = c["now"]
+                        self.plant_pending[(near[0][0], near[0][1])] = c["now"]
+                    else:
+                        b_ = self.budget
+                        self.chain_note[good] = "short of " + ("+".join(
+                            k for k, v in zip(("gold", "tools", "wood", "bricks"), COST[plant]) if b_[k] < v)
+                            or "nothing, but something else is being saved for")
                 elif sites:
                     self.market_request = (sites[0][0], sites[0][1])
+                    self.chain_note[good] = "the places for it are out of a market's reach"
+                else:
+                    self.chain_note[good] = "no place with enough field land"
                 return
             if work and plants and len(have.get(work, [])) < n_work and c["now"] - self.chain_at.get(good, -999) > 120:
                 px, py = plants[0][0], plants[0][1]
@@ -1436,6 +1542,10 @@ class Agent:
             house_sites = [h for h in house_sites if all(apart(h, f) > 4 for f in have.get("forester", []))]
         if p["sheep_keep"]:   # the meadow in a sheep farm's reach (radius 3) stays meadow
             house_sites = [h for h in house_sites if all(apart(h, f) > p["sheep_keep"] for f in farms)]
+        if p["field_keep"]:
+            kept = [(q[0], q[1]) for name in FIELD_FARMS for q in have.get(name, [])] + \
+                [pos for pos, t0 in self.plant_pending.items() if now - t0 < 300]
+            house_sites = [h for h in house_sites if all(apart(h, q) > 3 for q in kept)]
         c["free_house_sites"] = len(house_sites)
         if p["meadow_clear"]:
             for fx, fy in farms:
@@ -1962,6 +2072,9 @@ class Agent:
             if name in MAKES and MAKES[name][0] in self.flow:
                 self.flow[MAKES[name][0]][0] += sum(MAKES[name][1] * util / 100 for _, _, util in places)
         self.flow = {w: [round(a_, 2), b_] for w, (a_, b_) in self.flow.items() if a_ or b_}
+        # what stands in town: how many of each building, how busy on average, and the standing buy orders
+        self.stands = {name: [len(v), sum(x[2] for x in v) // len(v)] for name, v in have.items()}
+        self.buying = {w: list(st) for w, st in self.trade_state.items() if st[0] > 0}
         # the ledger: what the step up to the next class waited for since the last round (no rule reads it)
         if self.ledger_at is not None and now > self.ledger_at:
             order = ("pioneers", "settlers", "citizens", "merchants", "aristocrats")
@@ -2020,7 +2133,7 @@ class Agent:
         fig = figures(state)
         gold_ = re.search(r"taxes (-?\d+), running costs (-?\d+).*?sales (-?\d+), purchases (-?\d+)", state)
         self.timeline.append({"time": f"{self.now // 3600}:{self.now // 60 % 60:02d}", **self.classes(), **{
-            k: fig[k] for k in ("money", "balance")}, "why": self.why, "flow": self.flow,
+            k: fig[k] for k in ("money", "balance")}, "why": self.why, "flow": self.flow, "stands": self.stands, "buying": self.buying, "chain": self.chain_wait,
             # gold a minute as the game counts it: taxes, running costs, sales, purchases
             "gold": [int(x) for x in gold_.groups()] if gold_ else []})
 
