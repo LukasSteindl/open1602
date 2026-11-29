@@ -157,6 +157,13 @@ PARAMS: dict[str, tuple[float, float, float, bool]] = {
     "sheep_plan": (0, 1, 1, True),             # 1: as many sheep farms as the town's use of cloth asks for (0.6 t of
                                                # cloth a minute from a farm on open meadow, a third more than is
                                                # used now, ten at most), and a weaving hut for every two farms
+    "crit_save": (0, 1, 0, True),              # 1: what the ladder cannot go on without gets the wood and tools
+                                               # first: while the first stonemason (with its quarry) or the first
+                                               # tavern, school, church ... is short of wood or tools and the gold
+                                               # is there, no house and nothing else that takes them is built, for
+                                               # fifteen minutes at most, then fifteen minutes' rest. The ledger of
+                                               # 2026-11-29: the first tavern waits 50 game hours of 190 for its
+                                               # bricks, most of them because the stonemason never had 8 t of wood
     "pub_first": (0, 1, 1, True),              # 1: the first tavern, school, church, bathhouse, college and theatre
                                                # are built the moment the game unlocks them (50 settlers, 100
                                                # settlers, 150 citizens ...), whatever pub_scale, pub_pace and the
@@ -457,6 +464,8 @@ class Agent:
         self.ledger_at: int | None = None
         self.pub_wait: dict[str, str] = {}  # public building not built this round -> why
         self.house_wait = ""             # why no house was ordered this round
+        self.stone_wait = ""             # why the town has no working stonemason
+        self.held: dict[str, int] = {}   # crit_save: building -> when wood and tools were first kept for it
         self.cleared_at: dict = {}       # sheep or cattle farm -> when the forest in its reach was last felled
         self.flow: dict[str, list[float]] = {}  # good -> [tons a minute the town makes, tons a minute it uses]
         self.can_rise = False            # tavern and school stand and the next class would be content (last round)
@@ -1023,13 +1032,30 @@ class Agent:
             if pos in masons and now - self.built_at.get(pos, -9999) > 300:
                 self.orders.append(f"demolish {island} {pos[0]} {pos[1]}")
                 masons.remove(pos)
-        if masons or now - self.stone_at < 90 or self.stone_tries >= 10:
+        if masons:
+            self.hold.discard("stonemason")
+            busy = max((u for _, _, u in have.get("stonemason", [])), default=0)
+            said = " ".join(line for line in c["alerts"].splitlines() if "stonemason at" in line)
+            self.stone_wait = "the stonemason works" if busy >= 20 else "the stonemason stands idle: " + (
+                "nobody collects its bricks" if "[FULL]" in said else "no road" if "[ROAD]" in said else
+                "cut off from its quarry" if "quarry" in said else "no alert" if not said else "another alert")
             return
-        if b["gold"] < 400 or b["tools"] < 12 or b["wood"] < 8:   # quarry and stonemason together
+        if self.stone_tries >= 10:
+            self.hold.discard("stonemason")
+        if now - self.stone_at < 90 or self.stone_tries >= 10:
+            self.stone_wait = "no stonemason: ten places tried" if self.stone_tries >= 10 else self.stone_wait
+            return
+        reserve = max(0, self.p["min_money"] - 500) if self.p["crit_save"] else 0   # the reserve pays what the ladder needs
+        if b["gold"] + reserve < 400 or b["tools"] < 12 or b["wood"] < 8:   # quarry and stonemason together
+            self.stone_wait = "no stonemason: short of " + "+".join(
+                k for k, least in (("gold", 400 - reserve), ("tools", 12), ("wood", 8)) if b[k] < least)
+            if self.p["crit_save"] and b["gold"] + reserve >= 400:
+                self.hold_for("stonemason", now)
             if self.p["save_up"] and b["gold"] >= 400:
                 self.saving.add("stonemason")
             return
         self.stone_at = now
+        self.stone_wait = "no stonemason: no place found for quarry and stonemason"
 
         def pay(name: str) -> None:
             for key, cost in zip(("gold", "tools", "wood", "bricks"), COST[name]):
@@ -1280,6 +1306,17 @@ class Agent:
         if c["fig"]["money"] < 500 and c["fig"]["balance"] < 0:
             self.budget["gold"] = -10 ** 6   # in debt and still losing: build nothing that costs gold
 
+    def hold_for(self, name: str, now: int) -> None:
+        """crit_save: nothing else takes wood or tools until `name` is built (fifteen minutes, then as long a rest)."""
+        t0 = self.held.get(name)
+        if t0 is None or now - t0 > 1800:
+            self.held[name] = t0 = now
+        if now - t0 <= 900:
+            self.hold.add(name)
+            self.saving.add(name)
+        else:
+            self.hold.discard(name)
+
     def bid(self, ware: str, price: int) -> int:
         """The price of a buy order for `ware`: `price`, or bid_pct of the base price when that is set."""
         if self.p["bid_pct"] and ware in BASE_PRICE:
@@ -1291,7 +1328,7 @@ class Agent:
         gold, tools, wood, bricks = COST[name]
         b = self.budget
         if self.saving and name not in SAVE_FOR and name not in TOOL_CHAIN and name != "fishers_hut" \
-                and (wood > 0 or tools > 0):
+                and (wood > 0 or tools > 0) and not (self.p["crit_save"] and name == "forester"):
             return False   # a key building is being saved for
         spare = 0   # what a town lives on is paid from the reserve as well, down to ess_floor
         if self.p["ess_floor"] and name in ESSENTIAL:
@@ -1701,13 +1738,15 @@ class Agent:
             scale = p["pub_scale"] if cls == "settlers" else p["pub_scale_up"]
             if p["pub_first"] and not have.get(pub):
                 scale = 1.0
+            crit_gold = max(0, p["min_money"] - 500) if p["crit_save"] and not have.get(pub) else 0
+            self.budget["gold"] += crit_gold
             at_ = at * (1.0 if p["rise"] and p["rise_pubs"] else scale)
             if up[cls] < at:
                 self.pub_wait[pub] = f"not unlocked ({at} {cls})"
             elif up[cls] < at_:
                 self.pub_wait[pub] = f"the agent waits for {at_:.0f} {cls}"
             elif stock.get("bricks", 0) < COST[pub][3]:
-                self.pub_wait[pub] = "bricks"
+                self.pub_wait[pub] = "bricks, " + (self.stone_wait or "no stonemason: below 15 settlers")
             else:
                 b_ = self.budget
                 self.pub_wait[pub] = "+".join(k for k, v in zip(("gold", "tools", "wood"), COST[pub]) if b_[k] < v) \
@@ -1719,6 +1758,7 @@ class Agent:
                     if up[cls] >= at_:
                         self.pub_wait[pub] = "balance below its running cost" if fig["balance"] < cost else \
                             "luxury goods in store" if store < max(15.0, 15 * use) else "ten minutes since the last one"
+                    self.budget["gold"] -= crit_gold
                     continue
             if up[cls] >= at_ and stock.get("bricks", 0) >= COST[pub][3]:
                 lack = [h for h in c["houses"] if pub in h["lacks"]]
@@ -1733,6 +1773,10 @@ class Agent:
                             self.last_pub[pub] = now
                     elif self.want(pub, f"build {pub} {island} auto {best['x']} {best['y']}"):
                         self.last_pub[pub] = now
+                        self.hold.discard(pub)
+                    elif p["crit_save"] and not have.get(pub) and self.budget["gold"] >= COST[pub][0]:
+                        self.hold_for(pub, now)
+            self.budget["gold"] -= crit_gold
         self.budget["gold"] -= spare_gold
         # fire stations: a fire spread to six houses outside the reach of the only one
         if not p["fire_first"] and settlers_up >= p["fire_at"] and len(have.get("fire_station", [])) < 1 + houses_n // p["houses_per_fire"] and now - self.last_pub.get("fire", -999) > 180:
@@ -1974,8 +2018,11 @@ class Agent:
             return
         self.next_sample += 1800
         fig = figures(state)
+        gold_ = re.search(r"taxes (-?\d+), running costs (-?\d+).*?sales (-?\d+), purchases (-?\d+)", state)
         self.timeline.append({"time": f"{self.now // 3600}:{self.now // 60 % 60:02d}", **self.classes(), **{
-            k: fig[k] for k in ("money", "balance")}, "why": self.why, "flow": self.flow})
+            k: fig[k] for k in ("money", "balance")}, "why": self.why, "flow": self.flow,
+            # gold a minute as the game counts it: taxes, running costs, sales, purchases
+            "gold": [int(x) for x in gold_.groups()] if gold_ else []})
 
     def classes(self) -> dict:
         """People per class summed over the player's cities."""

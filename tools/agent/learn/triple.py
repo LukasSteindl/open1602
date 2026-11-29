@@ -99,6 +99,15 @@ def ledger(name: str, top: int = 6) -> str:
     if made:
         lines.append("  made by the towns themselves, of what they used (t/min, mean of the samples): " + ", ".join(
             f"{good} {own / max(use, 0.01):.0%}" for good, (own, use) in made.items() if use > 0))
+    # the gold a minute by kind, for towns of settlers and for towns with citizens or more
+    for label, pick in (("settlers at most", lambda t: t.get("settlers", 0) > 0 and t.get("citizens", 0) + t.get("merchants", 0) == 0),
+                        ("citizens or more", lambda t: t.get("citizens", 0) + t.get("merchants", 0) > 0)):
+        rows = [t for r in results for t in r.get("timeline") or [] if len(t.get("gold") or []) == 4 and pick(t)]
+        if rows:
+            taxes, running, sales, bought = (sum(t["gold"][k] for t in rows) / len(rows) for k in range(4))
+            purse = sorted(t["money"] for t in rows)[len(rows) // 2]
+            lines.append(f"  gold a minute, towns of {label} ({len(rows)} samples): taxes {taxes:.0f}, running costs "
+                         f"{running:.0f}, sales {sales:.0f}, purchases {bought:.0f}; median purse {purse}")
     return "\n".join(lines)
 
 

@@ -695,3 +695,48 @@ minutes for its 6 t of bricks. On about ten of them the town has no stonemason a
 The ledger's lines for the step up to merchants name school and tavern: those are settlers' houses out of reach,
 counted because the line takes the largest group of houses lacking a building whatever their class. To be put
 right before that block is used to steer.
+
+### 2026-11-29, night: the bricks, and what comes after them
+
+The ledger now also says why no bricks come while a public building waits for them, and every timeline sample
+holds the gold a minute by kind (taxes, running costs, sales, purchases; `triple.py --ledger` prints the means).
+Neither changes the play (`r0-stone`: 18.32 again).
+
+Why the first tavern waited for bricks (kept state, 50 game hours of 190 before citizens): the quarry and
+stonemason never had their 8 t of wood and 12 t of tools together, because houses and everything else take the
+wood round by round (19 h wood alone, 13 h more with tools or gold short as well); a stonemason stood idle (10 h);
+no place for quarry and stonemason was found (6 h).
+
+`crit_save=1`: while the first stonemason or the first tavern, school, church ... is short of wood or tools and
+the gold is there, no house and nothing else that takes them is built (fifteen minutes, then as long a rest),
+and these buildings are paid from the reserve down to 500 gold (without that the towns stayed small and poor
+and tavern and school waited 58 game hours for gold, with 2,000 gold of reserve lying in the purse).
+
+| on 48 worlds | kept state (`r0-stone`) | `crit_save=1` (`r2-crit-gold`) |
+|---|---|---|
+| tavern, median | 1:35 on 40 worlds | 0:33 on 42 |
+| school, median | 2:31 on 39 | 0:54 on 42 |
+| citizens, median | 2:58 on 35 | 1:54 on 38 |
+| church, median | 7:00 on 13 | 4:12 on 21 |
+| bathhouse, median | 5:30 on 11 | 3:56 on 19 |
+| merchants reached | 4 worlds | 8 worlds (first at 3:06) |
+| college | never | 2 worlds (first at 4:16) |
+| game hours waited before citizens | 186 | 145 |
+| bankrupt | 9 | 14 |
+| mean score (a b c) | 18.32 (15.2 18.2 21.5) | 15.36 (19.9 8.8 17.4) |
+| merchants at the end | 275 on 3 worlds | 499 on 5 worlds |
+
+Not kept as the default yet: the ladder is climbed twice as fast, but five more towns go bankrupt. It is the
+state to work on next (`crit_save=1`), because it shows what stops the towns after the bricks. Read from the last
+hours of the fourteen bankrupt towns and from the gold records:
+
+- A town of citizens takes 614 gold a minute in taxes, pays 357 in running costs and 211 for purchases: 46 left.
+  Running costs eat 58% of the taxes (settlers' towns: 61%); nothing at all is ever sold.
+- Alcohol stands at 0% in almost every sample of every town: the towns make 4% of what they would use, and the
+  class above always lacks it. Citizens then live on tobacco goods and spices bought by the ton (200 to 450 gold
+  a minute in the towns that die), and fall back to settlers the moment one of them runs out.
+- The cloth order of 80 t stands whatever the purse holds, also at 400 gold and with the town making its own.
+
+So after the bricks it is the citizens' economy: alcohol of the town's own (on the home island where it grows,
+else on a second island), running costs (producers standing idle are paid in full), buying by what the purse
+carries, and selling what is left over.
