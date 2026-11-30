@@ -88,6 +88,11 @@ PARAMS: dict[str, tuple[float, float, float, bool]] = {
                                                # normal tax in the game: the first house needs 5.02 of the six goods
                                                # fully supplied; at 64 the class and the houses that follow ask for
                                                # 3.4)
+    "rich_shop": (0, 20000, 0, True),          # from this purse the ship buys wood below 25 t in store (40 t), tools
+                                               # below 15 t (20 t, where a Kontor sells any) and, from 100 settlers,
+                                               # bricks below 30 t (40 t); 0: only when they have run out (ship_base).
+                                               # At 4,000 (i1-shop): 28.2 against 32.5, merchants 50 minutes earlier
+                                               # on 7 worlds instead of 9: not told apart from the noise, left off
     "tailor": (0, 1, 1, True),                 # 1: a tailor once merchants live in town (clothes are one of the six
                                                # goods of the aristocrats; 200 citizens unlock it). It takes 2 t of
                                                # cloth a minute: built with 30 t of cloth in store, switched off
@@ -133,10 +138,26 @@ PARAMS: dict[str, tuple[float, float, float, bool]] = {
                                                # one is set aside as well
     "bread_gap": (0.2, 1.5, 0.6, False),       # bread_plan: a line is wanted when the town uses this share of a
                                                # bakery's 3.16 t a minute more than its fishers and butchers give
-    "own_tools": (0, 1, 0, True),              # 1: from 120 settlers an ore mine, a smelter and a toolmaker are built
-                                               # (1,350 gold, 16 t tools, 23 t wood, 14 t bricks; 110 gold a minute
-                                               # for about 2.5 t of tools; bought tools cost 90 to 140 a ton and
-                                               # come slowly). Wood is saved for the mine: no houses meanwhile
+    "own_tools": (0, 2, 0, True),              # 1: from 120 settlers an ore mine, a smelter and a toolmaker are built
+                                               # (1,350 gold, 16 t tools, 23 t wood, 14 t bricks), after the
+                                               # stonemason and a public building that waits for material. The
+                                               # chain works in bursts (110 gold a minute working, 40 resting): a
+                                               # mine that works on digs a small vein (80 t) out in an hour
+    "tools_full": (15, 60, 30, True),          # own_tools: the toolmaker rests with this many tons of tools in store
+    "tools_low": (4, 30, 12, True),            #            and works again at this many
+    "mat_lock": (0, 2, 0, True),               # 1: the city panel's switch "no building material for the houses" is
+                                               # set while the stonemason or the tool chain waits for tools or wood
+                                               # only: a rise takes 1 to 3 t of tools the moment they lie in store.
+                                               # Meanwhile the Kontor's order for tools stands at its full level
+                                               # whatever the purse. 2: also for the first public building of a
+                                               # kind. Needs a game with the control command `materials` (2026-11-30)
+    "lock_max": (300, 7200, 1800, True),       # mat_lock: seconds the lock stays at a stretch; then ten minutes free
+    "house_keep": (0, 1, 1, True),             # 1: while a building is saved for, houses (3 t of wood, no tools) are
+                                               # still built with the wood beyond what the buildings saved for cost
+                                               # (on since 2026-11-30 with forest_plant, for now: fh1-both 29.6
+                                               # against 26.0, better on 60 worlds, worse on 29, bankrupt 11 of 96
+                                               # against 24, run once; alone +3.8 and +1.1 in two runs, 44/31 and
+                                               # 41/33 worlds: the repeat of the two together is owed)
     "tools_money": (2500, 20000, 4500, True),  # own_tools: the purse the mine is started with
     "barter_fix": (0, 2, 0, True),             # 1: a barter trip only for a good the town holds less than 8 t of, and
                                                # paid only from cloth beyond 15 minutes of the town's own need (the
@@ -154,7 +175,11 @@ PARAMS: dict[str, tuple[float, float, float, bool]] = {
     "tools_hold_price": (70, 140, 90, True),   # what it offers for them (the base price is 140, his cost 70)
     "wood_hold": (0, 100, 0, True),            # the same for wood, at 30
     "food_hold": (0, 100, 0, True),            # the same for food, at 26 (0: 10 t with a full purse, 3 t below it)
-    "forest_plant": (0, 1, 0, True),           # 1: forest (5 gold a tile; it grows back after felling and no house
+    "forest_plant": (0, 1, 1, True),           # 1 (kept 2026-11-30: better on 111 of 192 worlds, worse on 66, bankrupt
+                                               # 37 against 50; the mean +6.4 and +0.4 in two runs of 96; towns held
+                                               # 0.6 foresters after five hours and lived on bought wood; with
+                                               # forest_keep it sinks: 48 of 96 bankrupt): forest (5 gold a tile; it
+                                               # grows back after felling and no house
                                                # is built on it) is planted on the free land in every forester's
                                                # reach, again every ten minutes; a forester without enough trees gets
                                                # 25 minutes for them to grow; and with no dense forest left in reach
@@ -371,7 +396,7 @@ ESSENTIAL = ("fishers_hut", "forester", "sheep_farm", "weaving_hut")
 # bread_plan: a bread line's buildings
 BREAD = ("grain_farm", "grain_mill", "bakery")
 # own_tools: the chain, in the order it is built
-TOOL_CHAIN = ("ore_mine", "ore_smelter", "toolmaker")
+TOOL_CHAIN = ("ore_mine", "ore_smelter", "toolmaker", "deep_ore_mine")
 # save_up: the buildings wood and tools are saved for
 SAVE_FOR = ("marketplace", "quarry", "stonemason", "tavern", "school", "church", "bathhouse", "college", "theatre",
             "fire_station")
@@ -642,6 +667,23 @@ class Agent:
         self.hold_off = -9999
         self.no_ore = False
         self.tools_try = 0
+        self.tools_wait = ""             # own_tools: what the chain waits for (timeline)
+        self.tools_lock = ""             # own_tools: the chain's building that waits for tools or wood only
+        self.tools_off = False           # own_tools: the toolmaker rests (tools_full in store)
+        self.smelt_off = False           # own_tools: the smelter rests (iron for the next tools in store)
+        self.ore_off = False             # own_tools: the mine rests (ore in store)
+        self.ore_on_at = -999            # own_tools: since when the mine works
+        self.ore_idle = 0                # own_tools: rounds in a row the working mine stood idle and empty
+        self.vein = ""                   # own_tools: "gone" (dug out), "deep" (a big vein: the deep mine digs on)
+        self.locked = False              # mat_lock: the houses get no building material
+        self.lock_at = -9999             # mat_lock: when the lock was set
+        self.lock_rest = -9999           # mat_lock: when a lock ran out (ten minutes free follow)
+        self.lock_seen = 0
+        self.lock_total = 0              # mat_lock: seconds locked in all (timeline)
+        self.lock_why = ""
+        self.tools_asked = False         # mat_lock: a key building waits for tools (the Kontor's order stands full)
+        self.ore_market = False          # own_tools: a marketplace was built towards ore out of the roads' reach
+        self.lock_held = False           # mat_lock: the lock holds wood and tools for the stonemason
         self.last_grain = -999
         self.bread_lines = 0              # bread_plan: the lines the town's food asks for
         self.bread_begun = False          # bread_plan: a line is begun and not finished (want() lets it pass)
@@ -899,25 +941,28 @@ class Agent:
             self.say(f"ship {before[-40:]} -> {first_line(g.ctl('ships'))[-40:]} towards site {nxt}")
         if site is None:
             return False
-        if self.p["open_fix"] >= 2:
-            # the ship sails up to the place first: the game says how near it can come
+        def sail_up(skip: tuple | None = None) -> tuple | None:
+            """The best Kontor place the ship comes within 4 tiles of (the game says how near), sailed up to."""
             oks = [(r[0], r[1]) for r in rows if r[2]]
             far_rows = [(r[0], r[1]) for r in rows if not r[2]]
             ranked = sorted(oks, key=lambda q: -val(q)) + sorted(far_rows, key=lambda q: -val(q))
             seen: set = set()
             for cand in ranked:
-                if len(seen) >= 12 or any(apart(cand, t) < 5 for t in seen):
+                if len(seen) >= 12 or any(apart(cand, t) < 5 for t in seen) or (skip and apart(cand, skip) < 8):
                     continue   # places apart from each other: a neighbour of a refused one is refused too
                 seen.add(cand)
                 reply = g.ctl(f"ship-move {self.ship} {ox + cand[0]} {oy + cand[1]}")
                 m_ = re.search(r"\((\d+) tiles away", reply)
                 if m_ is None or int(m_[1]) <= 4:
                     self.advance(900, f"until ship {self.ship}")
-                    site = cand
-                    break
+                    return cand
                 self.say(f"Kontor place {cand} is {m_[1]} tiles from the nearest sea the ship reaches: not taken")
-            else:
-                self.say("no Kontor place the ship comes near")
+            self.say("no Kontor place the ship comes near")
+            return None
+
+        if self.p["open_fix"] >= 2:
+            # the ship sails up to the place first
+            site = sail_up() or site
         kx, ky = site
         answer = g.ctl(f"found {self.ship} {i} {kx} {ky}")
         m = re.search(r"new city: island (\d+) city (\d+)", answer)
@@ -937,6 +982,21 @@ class Agent:
                 self.advance(600, f"until ship {self.ship}")
                 answer = g.ctl(f"unload {self.ship} all")
             self.say(f"unload: {first_line(answer)[:120]}")
+            if answer.startswith("error") and self.p["open_fix"] < 2:
+                # The ship cannot come within 5 tiles of this Kontor: its tools and wood would stay on board for
+                # the whole game. A second Kontor where the ship does come near; the first one is pulled down.
+                second = sail_up(skip=(kx, ky))
+                if second:   # a city has one Kontor: the first goes before the second is founded
+                    self.say(f"the first Kontor pulled down: {first_line(g.ctl(f'demolish {i} {kx} {ky}'))[:100]}")
+                reply = g.ctl(f"found {self.ship} {i} {second[0]} {second[1]}") if second else "error: no place"
+                m = re.search(r"new city: island (\d+) city (\d+)", reply)
+                self.say(f"second Kontor at {second}: {first_line(reply)[:120]}")
+                if m:
+                    self.city, self.kontor = int(m[2]), second
+                    kx, ky = second
+                    self.advance(300, f"until ship {self.ship}")
+                    answer = g.ctl(f"unload {self.ship} all")
+                    self.say(f"unload at the second Kontor: {first_line(answer)[:120]}")
         self.say(f"city {i}/{self.city} at {kx},{ky}")
         return True
 
@@ -988,6 +1048,7 @@ class Agent:
         for m in re.finditer(r"^([a-z_0-9]+) at (\d+),(\d+) \(\d+\): [a-z ]+, (\d+)%", a.get("prod", ""), re.M):
             have.setdefault(m[1], []).append((int(m[2]), int(m[3]), int(m[4])))
         c["have"] = have
+        c["prod"] = a.get("prod", "")
         houses = []
         for m in re.finditer(r"^\s+(\d+) (\d+) (\w+) (\d+) (road|no-road) (market|no-market) have:(\S*) lacks:(\S*)",
                              a.get("houses", ""), re.M):
@@ -1389,57 +1450,157 @@ class Agent:
         return False
 
     def tools_round(self, c: dict) -> None:
-        """The next building of the tool chain, one every two minutes: the mine where the game says one fits (an
-        ore deposit in the mountain), the smelter beside it, a toolmaker beside the smelter, a second toolmaker
-        when iron piles up. Started only with a purse that pays the mine and its running cost for a while."""
-        g, island, have, now, stock, fig = self.g, self.island, c["have"], c["now"], c["stock"], c["fig"]
-        mines, smelters, makers = have.get("ore_mine", []), have.get("ore_smelter", []), have.get("toolmaker", [])
-        if now - self.tools_at < 120 or self.no_ore:
+        """Tools of the town's own: an ore mine where the game says one fits (an ore deposit in the mountain), a
+        smelter and one toolmaker at the game's own free places near a market (beside the mine there is seldom a
+        place with a road; their carriers fetch ore and iron from the city's stores).
+
+        The chain works in bursts. The toolmaker rests with tools_full tons of tools in store, the smelter with
+        iron for the next tools, the mine with ore in store: a mine that works on digs a small vein (80 t) out in
+        an hour, and the three cost 110 gold a minute working and 40 resting. A vein dug out: the mine is pulled
+        down; in a big vein (the small mine stops at 120 t) the deep mine digs on, from 450 citizens."""
+        g, island, have, now, stock, fig, p = self.g, self.island, c["have"], c["now"], c["stock"], c["fig"], self.p
+        deep = have.get("deep_ore_mine", [])
+        mines, smelters, makers = have.get("ore_mine", []) + deep, have.get("ore_smelter", []), have.get("toolmaker", [])
+        tools, iron, ore = stock.get("tools", 0), stock.get("iron", 0), stock.get("ore", 0)
+        stamp = f"{now // 3600}:{now // 60 % 60:02d}"
+        self.tools_lock = ""
+        for name in ("ore_mine", "deep_ore_mine", "ore_smelter", "toolmaker"):
+            self.hold.discard(name)      # held anew below, as long as the building waits for tools or wood only
+            self.saving.discard(name)
+
+        def switch(flag: str, off: bool, on: bool, where: list) -> None:
+            cur = getattr(self, flag)
+            if not where:
+                setattr(self, flag, False)   # nothing stands: what is built next works
+            elif (off and not cur) or (on and cur and not off):
+                setattr(self, flag, off)
+                self.orders.extend(f"{'off' if off else 'on'} {island} {x} {y}" for x, y, _ in where)
+
+        spent = not mines and iron < 0.5 and ore < 0.5   # no mine and nothing left to work
+        switch("tools_off", tools >= p["tools_full"] or spent, tools <= p["tools_low"] and not spent, makers)
+        switch("smelt_off", iron >= 14 or (self.tools_off and iron >= 6) or (not mines and ore < 0.5),
+               iron < 5 and not self.tools_off, smelters)
+        switch("ore_off", ore >= 12 or (self.smelt_off and ore >= 4), ore < 4 and not self.smelt_off, mines)
+        if makers:
+            self.marks.setdefault("toolmaker", stamp)
+        if self.ore_off or not mines:
+            self.ore_on_at, self.ore_idle = now, 0
+        elif now - self.ore_on_at > 600 and ore < 1:
+            # the vein dug out: the mine stands idle with nothing in it, round after round, though switched on
+            mx, my = mines[0][0], mines[0][1]
+            state = re.search(r"^(?:deep_)?ore_mine at %d,%d \(\d+\): ([a-z ]+), \d+%%, stock ([\d.]+) t" % (mx, my),
+                              c["prod"], re.M)
+            self.ore_idle = self.ore_idle + 1 if state and state[1] == "idle" and float(state[2]) < 1 else 0
+            if self.ore_idle >= 6:
+                line = next((ln for ln in g.ctl("islands mine").splitlines() if ln.startswith(f"island {island}:")), "")
+                self.vein = "deep" if re.search(r"ore at \d+,\d+ \(big\)", line) and not deep else "gone"
+                self.marks.setdefault("ore dug out", stamp + (" (a big vein: the deep mine digs on)"
+                                                              if self.vein == "deep" else ""))
+                self.orders.extend(f"demolish {island} {x} {y}" for x, y, _ in mines)
+                self.ore_idle, self.tools_at = 0, now
+                return
+        if self.no_ore or self.vein == "gone":
+            self.tools_wait = "no ore in reach on this island" if self.no_ore else \
+                f"the vein is dug out, {tools:.0f} t of tools and {iron:.0f} t of iron left"
             return
+        if mines and smelters and makers:
+            self.tools_wait = f"{'rests' if self.tools_off else 'works'}, {tools:.0f} t of tools, {iron:.0f} t of iron"
+            return
+        if now - self.tools_at < 120:
+            return
+        step = ("deep_ore_mine" if self.vein == "deep" else "ore_mine") if not mines else \
+            "ore_smelter" if not smelters else "toolmaker"
         if not mines:
-            if fig["money"] < self.p["tools_money"] or fig["balance"] < -50:
+            citizens_up = sum(c["people"].get(k, 0) for k in ("citizens", "merchants", "aristocrats"))
+            if step == "deep_ore_mine" and citizens_up < 450:
+                self.tools_wait = "the deep mine waits for 450 citizens"
+                return
+            if fig["money"] < p["tools_money"] or fig["balance"] < -50:
+                self.tools_wait = f"the mine waits for a purse of {p['tools_money']} and a balance above -50"
+                return
+            if not have.get("stonemason"):
+                self.tools_wait = "the stonemason first"
                 return
             if self.mine_site is None:
-                sites = [x for x in self.places(g.ctl(f"sites ore_mine {island} 8")) if self.near_road(x[0], x[1], 22)]
+                found = self.places(g.ctl(f"sites ore_mine {island} 8"))
+                sites = [x for x in found if self.near_road(x[0], x[1], 22)]
+                if found and not sites and not self.ore_market:
+                    # ore the roads do not reach: a marketplace towards it first, then the game is asked again
+                    self.tools_wait = "the ore lies out of the roads' reach: a marketplace towards it"
+                    if self.want("marketplace", f"build marketplace {island} auto {found[0][0]} {found[0][1]}"):
+                        self.ore_market, self.tools_at = True, now
+                    return
                 if not sites:
                     self.no_ore = True   # no deposit in reach on this island
                     return
                 self.mine_site = (sites[0][0], sites[0][1])
-            if self.want("ore_mine", f"build ore_mine {island} auto {self.mine_site[0]} {self.mine_site[1]}"):
-                self.tools_at = now
-                self.hold.discard("ore_mine")
-            elif now - self.hold_off > 1800:
-                # wood and tools are kept for the mine over the next rounds, 15 minutes at most
-                if "ore_mine" not in self.hold:
-                    self.hold.add("ore_mine")
-                    self.hold_since = now
-                elif now - self.hold_since > 900:
-                    self.hold.discard("ore_mine")
-                    self.hold_off = now
-            return
-        # Smelter and toolmaker stand by a market: their carriers fetch ore and iron from the city's stores, and
-        # the mountain seldom has a place with a road beside the mine. The market nearest to the mine first, the
-        # next one when the game finds no place there.
-        mx, my = mines[0][0], mines[0][1]
-        spots = sorted(self.market_pos, key=lambda m: apart(m, (mx, my)))
-        spot = spots[self.tools_try % len(spots)] if spots else self.kontor
-        step = "ore_smelter" if not smelters else "toolmaker" if not makers or (
-            len(makers) < 2 and stock.get("iron", 0) >= 8) else None
-        if step:
+            cmd = f"build {step} {island} auto {self.mine_site[0]} {self.mine_site[1]}"
+        else:
             # the game's own list of free places (nearest to a market or the Kontor first), tried one after another
+            mx, my = mines[0][0], mines[0][1]
+            spots = sorted(self.market_pos, key=lambda m: apart(m, (mx, my)))
+            spot = spots[self.tools_try % len(spots)] if spots else self.kontor
             sites = [x for x in self.places(g.ctl(f"sites {step} {island} 30")) if self.near_road(x[0], x[1], 19)]
             if sites:
                 spot = sites[self.tools_try % len(sites)]
-            ok = self.want(step, self.at(step, spot[0], spot[1]))
-            if ok:
-                self.tools_at = now
-                self.tools_try += 1   # the answer is not read here: should it fail, the next market is tried
-            elif "ore_mine" not in self.hold and now - self.hold_off > 900:
-                self.hold.add(step)
-                self.hold_since = now
-            if step in self.hold and (ok or now - self.hold_since > 600):
-                self.hold.discard(step)
-                self.hold_off = now
+            cmd = self.at(step, spot[0], spot[1])
+        if self.want(step, cmd):
+            self.tools_at = now
+            self.hold.discard(step)
+            self.tools_wait = f"the {step} is ordered"
+            if mines:
+                self.tools_try += 1   # the answer is not read here: should it fail, the next place is tried
+            else:
+                self.marks.setdefault("ore mine", stamp)
+            return
+        short = [k for k, v in zip(("gold", "tools", "wood", "bricks"), COST[step]) if self.budget[k] < v]
+        self.tools_wait = f"the {step}: short of " + ("+".join(short) or "nothing, but something else is being saved for")
+        if short and not set(short) - {"tools", "wood"} and (mines or p["own_tools"] >= 2):
+            # tools and wood only: the houses get none meanwhile (mat_lock), and the town's other buildings wait
+            # fifteen minutes of every thirty (the hold). Not for the mine itself (own_tools=1): it asks for 10 t of
+            # tools and 20 t of wood, and towns short of wood stood locked for hours (t1-tools: 100 to 290 minutes)
+            self.tools_lock = step
+            self.hold_for(step, now)
+
+    def lock_round(self, c: dict) -> None:
+        """mat_lock: the city panel's switch. While the stonemason, the first public building of a kind or the tool
+        chain waits for tools, wood or bricks only, the houses get no building material: a house that rises takes
+        1 to 3 t of tools the moment they lie in store, and a town with a full purse then goes hours without a
+        stonemason or a church. At most lock_max seconds at a stretch, then ten minutes free."""
+        have, now = c["have"], c["now"]
+        why = ""
+        if not have.get("stonemason") and self.stone_wait.startswith("no stonemason: short of ") \
+                and "gold" not in self.stone_wait:
+            why = "stonemason"
+        why = why or self.tools_lock
+        for pub, _, _ in PUBLIC:
+            wait = self.pub_wait.get(pub, "")
+            if self.p["mat_lock"] >= 2 and not why and not have.get(pub) and (
+                    wait in ("tools", "wood", "tools+wood") or wait == "bricks, the stonemason works"):
+                why = pub
+        self.tools_asked = bool(why) and "tools" in (self.stone_wait if why == "stonemason" else self.tools_wait
+                                                     if why == self.tools_lock else self.pub_wait.get(why, "tools"))
+        if why == "stonemason":
+            # the gate to everything above settlers, 11 t of tools at once (a free trader brings 7 to 10 t a
+            # visit): locked until it stands, and the town's other buildings wait as long
+            self.hold.add("stonemason")
+            self.lock_held = True
+        elif self.locked and why and now - self.lock_at > self.p["lock_max"]:
+            why, self.lock_rest = "", now
+        elif not self.locked and now - self.lock_rest < 600:
+            why = ""
+        if why != "stonemason" and self.lock_held:
+            self.hold.discard("stonemason")   # it stands, or waits for something else now (a place, gold)
+            self.lock_held = False
+        if self.locked:
+            self.lock_total += now - self.lock_seen
+        self.lock_seen = now
+        if bool(why) != self.locked:
+            self.locked, self.lock_at = bool(why), now
+            self.orders.append(f"materials {self.island} {self.city} {'lock' if why else 'free'}")
+            if why:
+                self.marks.setdefault("material lock", f"{now // 3600}:{now // 60 % 60:02d}")
+        self.lock_why = why
 
     def stone_round(self, c: dict, near_market) -> None:
         """Bricks: a quarry and a stonemason of which the game itself says that it can work the quarry.
@@ -2228,13 +2389,21 @@ class Agent:
                 wanted["cloth"] = 30   # pioneers rise with cloth
             if wanted.keys() & {"wood", "tools", "food", "cloth"}:
                 purse = max(purse, c["fig"]["money"] - 300)
+        if p["rich_shop"] and c["fig"]["money"] >= p["rich_shop"]:
+            if stock.get("wood", 0) < 25:
+                wanted["wood"] = max(wanted.get("wood", 0), 40)
+            if stock.get("tools", 0) < 15:
+                wanted["tools"] = max(wanted.get("tools", 0), 20)
+            if stock.get("bricks", 0) < 30 and sum(c["people"].get(k, 0) for k in ("settlers", "citizens", "merchants",
+                                                                                   "aristocrats")) >= 100:
+                wanted["bricks"] = max(wanted.get("bricks", 0), 40)
         if p["gold"] and "short of " in self.gold_wait and c["fig"]["money"] >= 8000:
             for k in self.gold_wait.split("short of ", 1)[1].split("+"):   # what the gold mine waits for
                 if k in ("tools", "wood", "bricks"):
                     wanted[k] = 30 if k == "wood" else 20
         if not wanted or purse < 300:
             return False
-        weight = {"cloth": 3, "food": 2, "wood": 2, "tools": 2}
+        weight = {"cloth": 3, "food": 2, "wood": 2, "tools": 4 if p["rich_shop"] else 2}
         best = None
         for key, offer in self.shops.items():
             if key in self.natives_bad:
@@ -2395,7 +2564,7 @@ class Agent:
             self.hold.discard("colony")       # nobody asked for it lately (the ship is away, or the colony stands)
         self.saving: set = set(self.hold)   # key buildings that wait for wood or tools (save_up, own_tools)
         self.budget = {"gold": c["fig"]["money"] - self.p["min_money"],
-                       "tools": c["stock"].get("tools", 0.0) - self.p["tools_reserve"],
+                       "tools": c["stock"].get("tools", 0.0) - (0 if self.locked else self.p["tools_reserve"]),
                        "wood": c["stock"].get("wood", 0.0) - max(self.p["wood_reserve"], self.keep_wood),
                        "bricks": c["stock"].get("bricks", 0.0)}
         if c["fig"]["money"] < 500 and c["fig"]["balance"] < 0:
@@ -2618,7 +2787,7 @@ class Agent:
         """Queue the order `cmd` (default: build NAME auto) when the budget pays the building."""
         gold, tools, wood, bricks = COST[name]
         b = self.budget
-        if self.saving and name not in SAVE_FOR and name not in TOOL_CHAIN and name != "fishers_hut" \
+        if self.saving and name not in SAVE_FOR and name not in self.hold and name != "fishers_hut" \
                 and (wood > 0 or tools > 0) and not (self.p["crit_save"] and name == "forester") \
                 and not (self.bread_begun and name in BREAD):
             return False   # a key building is being saved for
@@ -2626,8 +2795,7 @@ class Agent:
         if self.p["ess_floor"] and name in ESSENTIAL:
             spare = max(0, self.p["min_money"] - self.p["ess_floor"])
         if b["gold"] + spare < gold or b["tools"] < tools or b["wood"] < wood or b["bricks"] < bricks:
-            if ((self.p["save_up"] and name in SAVE_FOR) or name in TOOL_CHAIN) and b["gold"] + spare >= gold \
-                    and b["bricks"] >= bricks:
+            if self.p["save_up"] and name in SAVE_FOR and b["gold"] + spare >= gold and b["bricks"] >= bricks:
                 self.saving.add(name)
             return False
         b["gold"] -= gold
@@ -3127,6 +3295,8 @@ class Agent:
                         self.hold_for(pub, now)
             self.budget["gold"] -= crit_gold
         self.budget["gold"] -= spare_gold
+        if p["mat_lock"]:
+            self.lock_round(c)
         # fire stations: a fire spread to six houses outside the reach of the only one
         if not p["fire_first"] and settlers_up >= p["fire_at"] and len(have.get("fire_station", [])) < 1 + houses_n // p["houses_per_fire"] and now - self.last_pub.get("fire", -999) > 180:
             spot = markets[len(have.get("fire_station", [])) % len(markets)]
@@ -3212,6 +3382,8 @@ class Agent:
                     orders.append(f"trade {island} {city} {ware} buy {state[0]} {state[1]}")
         for ware, tons, price in buys:
             level = tons // 3 if rich < p["min_money"] + 1500 else tons
+            if ware == "tools" and self.tools_asked:
+                level = max(tons, 20)   # a key building waits for tools and the houses get none: the full order
             if rich >= p["rich_at"]:   # a full purse: ask the free trader for everything the city eats and builds with
                 if ware in ("wood", "tools", "cloth", "food"):
                     level, price = {"wood": 60, "tools": 60, "cloth": 40, "food": 30}[ware], max(price, {"wood": 30, "tools": p["rich_tools"], "cloth": 80, "food": 40}[ware])
@@ -3226,7 +3398,10 @@ class Agent:
         cloth_ok = not p["cloth_gate"] or c["supplied"].get("settlers", {}).get("cloth", 100) >= 90 or stock.get("cloth", 0) >= 3
         if (c["food_pct"] >= 95 or stock.get("food", 0) >= 5) and cloth_ok:
             n_houses = max(0, min(int(p["houses_per_round"]), int(wood_for_houses // 3)))
-            if self.saving:
+            if self.saving and p["house_keep"]:
+                keep = sum(COST[n][2] for n in self.saving if n in COST) + (COST["quarry"][2] if "stonemason" in self.saving else 0)
+                n_houses = max(0, min(n_houses, int((wood_for_houses - keep) // 3)))
+            elif self.saving:
                 n_houses = 0
             if p["pioneer_cap"] and people.get("pioneers", 0) >= p["pioneer_cap"]:
                 n_houses = 0
@@ -3240,7 +3415,7 @@ class Agent:
                 orders.append(f"build house {island} {h[0]} {h[1]}")
             self.house_wait = "houses are being built" if n_houses and house_sites else \
                 "no place for a house" if not house_sites else \
-                "no houses while saving for " + "+".join(sorted(self.saving)) if self.saving else \
+                "no houses while saving for " + "+".join(sorted(self.saving)) if self.saving and not n_houses else \
                 "no wood for houses" if wood_for_houses < 3 else "no houses (cap or cloth)"
         else:
             self.house_wait = "no houses while food or cloth is short"
@@ -3389,6 +3564,7 @@ class Agent:
         self.timeline.append({"time": f"{self.now // 3600}:{self.now // 60 % 60:02d}", **self.classes(), **{
             k: fig[k] for k in ("money", "balance")}, "why": self.why, "flow": self.flow, "stands": self.stands, "buying": self.buying, "chain": self.chain_wait,
             "colony": self.col_wait, "bread": self.bread_wait, "jewel": self.gold_wait,
+            "tools": self.tools_wait, "lock": [self.lock_why, self.lock_total // 60],
             # gold a minute as the game counts it: taxes, running costs, sales, purchases
             "gold": [int(x) for x in gold_.groups()] if gold_ else []})
 

@@ -15,7 +15,7 @@ minute.
 | `train.py` | An evolution strategy over the numbers of an agent (`--agent rule` or `full`). |
 | `war.py` | An attempt at taking an island by force. It does not win against a walled city (see `NOTES.md`). |
 | `NOTES.md` | What was measured: the game's rules as far as they matter, what was tried, what failed, the open defects. Read the newest section first. |
-| `gates/` | Results of measuring runs (JSON). Only the references of the kept states (`s2-ship-a/b/c.json` of 2026-11-20, `q0-land-a/b/c.json`, `q1-fields-a/b/c.json` and `s3-north-a/b/c.json` of 2026-11-29, `s4-land-a/b/c.json`, `s5-zone-a/b/c.json`, `t1-guard-a/b/c.json`, `y8-colony-a/b/c.json`, `b4-near-a/b/c.json`, `c1-work-a/b/c.json`, `e1-tailor-a/b/c.json` and `g1-gate-a/b/c.json` of 2026-11-29) are in the repository; the runs `NOTES.md` names lie on the machine that made them. |
+| `gates/` | Results of measuring runs (JSON). Only the references of the kept states (`s2-ship-a/b/c.json` of 2026-11-20, `q0-land-a/b/c.json`, `q1-fields-a/b/c.json` and `s3-north-a/b/c.json` of 2026-11-29, `s4-land-a/b/c.json`, `s5-zone-a/b/c.json`, `t1-guard-a/b/c.json`, `y8-colony-a/b/c.json`, `b4-near-a/b/c.json`, `c1-work-a/b/c.json`, `e1-tailor-a/b/c.json` and `g1-gate-a/b/c.json` of 2026-11-29, `g1-gate-d/e/f.json` and `fh1-both-a` to `-f.json` of 2026-11-30) are in the repository; the runs `NOTES.md` names lie on the machine that made them. |
 | `snap/` | Earlier versions of `full_agent.py`, kept on the machine to replay them (not in the repository; the numbers in `PARAMS` switch every later rule off again). |
 | `run/` | The training run of the opening (`train.csv`, `best.json`). |
 

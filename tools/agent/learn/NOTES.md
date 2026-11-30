@@ -1203,3 +1203,142 @@ towns and aristocrats is named:
 5. Tools: a mine takes 13 t on board, the town holds about 10.
 
 Not built: the war itself, a shipyard, a watchtower, soldiers.
+
+### 2026-11-29, towards morning: what the merchant worlds wait for (nothing kept)
+
+Commit `5a1eac51` holds the state above. The nine merchant worlds of `g1-gate`, followed every half hour
+(`why`, `stands`, the ledger):
+
+- **The church comes two to four hours after its 150 citizens** (150 citizens at 2:00 to 2:30, the church at
+  4:31 to 6:02 on seven of nine worlds; seed 42 had it at 2:05 and merchants at 3:40). In the step to merchants,
+  43 of 155 game hours are the church waiting for tools, wood, tools and wood, or bricks without a stonemason,
+  and 67 are towns below 150 citizens with no place or no wood for houses or nothing built while the stonemason
+  is saved for. The purses meanwhile hold 6,000 to 26,000 gold.
+- **Tools are what cannot be bought.** The town holds 5 to 10 t; every rise takes 2 or 3 t, the church 7. The
+  Kontor's order of 30 t at 90 stands the whole game. The computer players' Kontors (seeds 13 and 1010, minutes
+  120 to 300) sell food at 13, wood at 15, bricks at 22, cloth at 25, cocoa at 25, spices at 30, tobacco goods at
+  50, in lots of 10 to 100 t; tools once (18 t at 70) and iron once (17 t at 65).
+- **Bricks**: one stonemason on every world, 71% busy in towns with merchants; the church takes 25 t, a rise to
+  merchants 9. `stone_round` never builds a second one.
+- **30 to 50 settlers' houses out of reach of the one school** on every merchant world for hours; a second
+  school waits for "luxury goods in store" or "balance below its running cost" (`pub_pace`).
+- The four luxury goods swing from 0 to 100% between two samples; alcohol stands at 0% for hours on seeds 606,
+  1010 and 1515.
+- The bread line fills the Kontor: 100 to 116 t each of grain, flour and food on both worlds looked at.
+
+Tried, not kept:
+
+| run | what | mean (a b c) | dead | merchants in all | what it showed |
+|---|---|---|---|---|---|
+| `g1-gate` | the committed state | 32.45 (30.2 16.7 50.5) | 14 | 2,473 | |
+| `h1-tools` | `own_tools=1` (ore mine, smelter, toolmaker from 120 settlers) | 20.95 (15.5 18.9 28.5) | 16 | 1,183 | the chain stood on 4 worlds only and made tools there (60 to 90 t at times), but the smelter stood at 0% for hours, the mine takes the town's 10 t of tools when the church needs them (seed 606: church at 5:19 instead of 4:31), and 14 worlds without a chain lost 350 points together (the wood and tools held back for the mine); the four with one lost 207 |
+| `i1-shop` | `rich_shop=4000` (the ship buys wood, bricks and tools for a full purse) | 28.20 (29.2 17.5 37.9) | 16 | 1,993 | merchants on 7 worlds, median 4:47 (9 worlds, 5:36); church median 4:36 |
+
+**What a single run can tell.** Eleven runs of 48 worlds tonight; the same rules with one detail changed land
+between 23 and 36. One world moves by 100 points when the ship sails a minute earlier. A change worth less than
+about eight points cannot be seen in one run of 48. Before the next rule: twice the worlds (sets d, e, f), or
+each configuration run with a second, harmless difference (as `b1-bread` and `b2-gap4` were).
+
+Next, in this order:
+
+1. Tools of the town's own, done properly: started when a public building waits for tools and the purse is
+   full, not at 120 settlers; the smelter where it gets ore and wood; the chain switched off when 30 t lie in
+   store; nothing else stopped for it.
+2. A second stonemason; bricks and wood bought where they are sold at 22 and 15.
+3. A second school and tavern by the houses that lack them, not by the luxury goods in store.
+4. Then: the theatre on every merchant world, a second ship, the war.
+
+### 2026-11-30: 96 worlds, the material lock, the tool chain anew, wood (kept for now: forest_plant, house_keep)
+
+**Measuring.** `triple.py` has six sets of sixteen worlds now (d, e, f added; a run of 96 takes nine minutes
+with 16 games at a time) and skips a set that is stored, so a run of 48 is extended by its name. `--pairs`
+prints the mean difference per world, its standard error and on how many worlds the second run is better or
+worse. What that showed: the standard error of the difference stays near 4 points on 96 worlds, because a
+whole game goes another way after any change (505: 179 to 35, 1019: 0 to 147 under the same switch). The
+committed rules on min_money 2000 and 2010 (`g1-gate`, `g2-base`): 43 worlds identical, mean -0.6. So the mean
+tells a change of ten points, not of four; the count of worlds better and worse and the bankruptcies tell
+more. A switch worth keeping is run twice (the second time with min_money=2010 on both sides).
+
+**Game facts read today** (`logistics.cpp`, `world_generator.cpp`, `trader.cpp`, `houses.cpp`):
+
+- A small ore vein holds 80 t, a big one 240 t. A mine takes 1.5 t a minute: a small vein is dug out in under
+  an hour of working on (that was the smelter "at 0% for hours" of `h1-tools`), and then it is gone. In a big
+  vein the small mine stops at 120 t left; only the deep mine (450 citizens, 1,800 gold, 15 t tools, 30 t wood,
+  7 t bricks) digs on, without an end. `islands mine` says "ore at X,Y (big|small)".
+- The free trader is where tools come from: he holds at most about 7 to 10 t (4 t more every restock while he
+  holds less than 7) and sells a Kontor what its order asks for. The agent's order stood at 10 t for a purse
+  below 3,500. Once someone mines iron he also carries ore.
+- A rise takes 1 t of tools (to settlers), 2 t (citizens), 3 t (merchants, aristocrats) the moment they lie in
+  store. The city panel has the original's switch "no building material for the houses"
+  (`CityOrder::Op::MaterialLock`); the control port had no command for it. Added: `materials ISLAND CITY
+  lock|free` (`control_commands.cpp`; the game built anew, copy in `D:/anno/open1602-bin-v5`; sixteen worlds
+  played the same games as with the old copy).
+
+**Two mistakes of the agent found on the way.**
+
+- A first Kontor the ship cannot come within 5 tiles of: the ship never unloads, 47 t of tools and 24 t of
+  wood stay on board for eight hours, no house is ever built (seeds 8, 1013, 10946: 3 of 96 worlds). Now the
+  first Kontor is pulled down and a second one founded where the ship comes near. The three worlds play now
+  (1013: 4.2 points; 8 and 10946 go bankrupt near 3:00, they start ten minutes late).
+- Towns stand still for hours: 6 of 96 worlds of `g1-gate` had the same houses from 4:00 to 8:00. Three of
+  them are the Kontor worlds above; 59, 1313 and 2039 are towns with a purse below min_money and a balance near
+  zero (not solved).
+
+`g1-gate` was played before the Kontor was mended: `--pairs` against it shows those three worlds as changed.
+
+**Runs** (96 worlds each; difference per world against `g1-gate` unless said, with its standard error):
+
+| run | switches | mean | dead | difference | better / worse | what it showed |
+|---|---|---|---|---|---|---|
+| `g1-gate` | the committed state | 25.98 | 24 | | | sets a to c 32.5 as before, d to f 19.5 |
+| `m1-lock` | `mat_lock=1` (first form) | 25.32 | 27 | -0.7 +- 4.0 | 30 / 48 | bricks at 0:42 (0:58), church on 33 worlds (28); the hold for the stonemason was never taken back: 13 towns frozen |
+| `t1-tools` | `mat_lock=1` and what is now `own_tools=2` | 17.32 | 33 | -8.6 +- 4.4 | 30 / 51 | the mine on 20 worlds; those fell from 64.8 to 41.6 against `m1-lock`, and 17 worlds that only waited for the mine from 43.8 to 26.0: locked 100 to 290 minutes for 20 t of wood that never lay there |
+| `hk1-keep` | `house_keep=1` | 29.81 | 21 | +3.8 +- 3.3 | 44 / 31 | |
+| `hk2-keep` | the same on min_money=2010 | 26.45 | 25 | +1.1 +- 4.2 (against `g2-base`: 25.34, 26 dead) | 41 / 33 | |
+| `n1-lock` | `mat_lock=1 house_keep=1` | 26.88 | 22 | +0.9 +- 4.9 | 48 / 35 | against `hk1-keep`: -3.0 +- 4.2; bricks at 0:43, tavern at 0:58, citizens on 83 worlds (78), church on 32 (25), merchants on 12 as before |
+| `o1-tools` | the same and `own_tools=1` | 27.24 | 25 | +1.3 +- 5.3 | 46 / 37 | against `n1-lock`: 78 worlds identical, 9 better, 9 worse; mine ordered on 15 worlds, toolmaker on 10 |
+| `fp1-plant` | `forest_plant=1` | 32.35 | 20 | +6.4 +- 4.2 | 58 / 30 | merchants in all 3,943 (2,823) |
+| `fp2-plant` | the same on min_money=2010 | 25.76 | 17 | +0.4 +- 3.9 (against `g2-base`) | 53 / 36 | settlers 20,180 (16,125), merchants 2,400 (2,766) |
+| `fk1-keep` | `forest_plant=1 forest_keep=1` | 19.76 | 48 | -6.2 +- 4.3 | 25 / 52 | no house in a forester's reach: half the towns go bankrupt |
+| `fh1-both` | `forest_plant=1 house_keep=1` | 29.61 | 11 | +3.6 +- 3.4 | 60 / 29 | **the defaults now**, run once; against `fp1-plant` -2.8 +- 4.3 (43 / 34), merchants on 10 worlds (14); settlers 23,379 (16,751), merchants 2,797 (2,823) |
+
+**Kept for now** (the defaults, = `fh1-both`): `forest_plant=1` and `house_keep=1`. forest_plant passed its
+two runs: better on 111 worlds and worse on 66, with 37 bankrupt against 50. house_keep alone is weak both times
+(44 / 31 and 41 / 33), and the two together were run once (11 of 96 bankrupt against 24, not yet repeated). The
+mean is not told apart from chance in any of these, and the merchants are no more: the two make the weak worlds
+better, not the best ones. No aristocrats on any world.
+
+**Why wood.** Over the samples of `g1-gate` the towns hold 4.7 foresters in the first ninety minutes, 1.5
+until 3:00, 0.9 until 5:00 and 0.6 after: a forester whose trees are gone is pulled down and no dense forest
+is left in reach of a market. Wood lies below 5 t in three of ten samples, and "no wood for houses" and "no
+houses while saving for stonemason" were 35 and 41 of 321 game hours in the step to merchants. With
+house_keep the wait that is left is "no place for a house": 86 hours.
+
+**Not kept, in the file, off:**
+
+- `mat_lock` (1: the lock while the stonemason, or the smelter or toolmaker, waits for tools or wood only, the
+  Kontor's order for tools at its full level meanwhile, for the stonemason without an end; 2: also for the
+  first public building of a kind). The steps come earlier, the score does not move. It needs the game copy
+  with `materials` (not tried with an older game).
+- `own_tools` (1: mine, smelter, one toolmaker; the toolmaker rests at `tools_full` 30 t and works again at
+  `tools_low` 12, the smelter rests with iron for the next tools, the mine with ore in store; a vein dug out is
+  marked "ore dug out", the mine pulled down, and in a big vein the deep mine is built from 450 citizens; ore
+  the roads do not reach gets a marketplace towards it first. 2: the lock and the hold also for the mine,
+  which was `t1-tools`). Where the toolmaker stood (10 worlds of `o1-tools`) the score did not rise (202: 72 to
+  136, 500: 30 to 0, 42: 37 to 16 with its small vein dug out by 7:36). Tools are not what holds these towns:
+  the smelter burns a ton of wood for a ton of iron in towns that have none, and the chain costs 110 gold a
+  minute working and 40 resting against a margin of some 100.
+- Known and open: the mine's order is not read (the mark "ore mine" is set when it is ordered; on 5 of 15
+  worlds no mine stood afterwards and the order was given again and again).
+
+Next, in this order (nothing of it begun):
+
+0. The repeat that is owed: `fh2-both forest_plant=1 house_keep=1 min_money=2010` against `g2-base` and
+   `fp2-plant`; should house_keep not hold, it goes back to 0.
+1. "No place for a house" (86 game hours): why no market opens new ground, on the worlds where it is said.
+2. Wood made at home on every world: where foresters go when the town has grown over its forest, and how many
+   a town of 60 houses needs; then the smelter can be fed.
+3. The towns that stand still for hours with a purse below min_money and a balance near zero (public
+   buildings built for too few people).
+4. The mine's order read; then the chain again, started from a purse that carries it.
+5. As before: second stonemason, second school by need, theatre, second ship, the war.

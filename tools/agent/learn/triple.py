@@ -34,7 +34,11 @@ FLOORS = (1990, 2000, 2010)   # the first way (--jitter): the same sixteen world
 # turned out not to be independent: a world far above the floor plays the same game three times.
 SETS = {"a": "42,7,1602,11,23,99,314,2718,5,13,77,123,256,500,999,4242",
         "b": "3,8,21,34,55,89,144,233,377,610,987,1597,2584,4181,6765,10946",
-        "c": "101,202,303,404,505,606,707,808,909,1010,1111,1212,1313,1414,1515,1616"}
+        "c": "101,202,303,404,505,606,707,808,909,1010,1111,1212,1313,1414,1515,1616",
+        # Three more sets since 2026-11-30: one run of 48 worlds does not show a change below about eight points.
+        "d": "17,29,31,37,41,43,47,53,59,61,67,71,73,79,83,97",
+        "e": "1009,1013,1019,1021,1031,1033,1039,1049,1051,1061,1063,1069,1087,1091,1093,1097",
+        "f": "2003,2011,2017,2027,2029,2039,2053,2063,2069,2081,2083,2087,2089,2099,2111,2113"}
 
 
 def summary(name: str) -> str:
@@ -74,10 +78,10 @@ def ledger(name: str, top: int = 6) -> str:
             stage, what = key.split(" | ", 1)
             hours.setdefault(stage, {})[what] = hours.setdefault(stage, {}).get(what, 0.0) + seconds / 3600
     lines = [f"{name}: {len(results)} games"]
-    steps = ("100 settlers", "tavern", "school", "citizens", "150 citizens", "church", "bathhouse", "merchants",
-             "college", "theatre", "aristocrats", "colony", "colony goods", "ship lost", "bakery", "bread line",
-             "world known", "tailor", "gold claimed", "gold mine", "jewellery", "ships off the gold",
-             "gold attacked", "gold lost")
+    steps = ("bricks", "100 settlers", "tavern", "school", "citizens", "150 citizens", "church", "bathhouse",
+             "merchants", "college", "theatre", "aristocrats", "colony", "colony goods", "ship lost", "bakery",
+             "bread line", "world known", "tailor", "gold claimed", "gold mine", "jewellery", "ships off the gold",
+             "gold attacked", "gold lost", "material lock", "ore mine", "toolmaker", "ore dug out")
     for step in steps:
         at = sorted(int(t.split(":")[0]) * 60 + int(t.split(":")[1][:2]) for r in results
                     for t in [(r.get("marks") or {}).get(step)] if t)
@@ -129,6 +133,19 @@ def ledger(name: str, top: int = 6) -> str:
     if waits:
         lines.append("  the gold at the end: " + "; ".join(
             f"{n} worlds: {what}" for what, n in sorted(waits.items(), key=lambda kv: -kv[1])))
+    waits = {}
+    for r in results:
+        last = ((r.get("timeline") or [{}])[-1]).get("tools")
+        if last:
+            key = re.sub(r"\d+(\.\d+)?", "N", last)
+            waits[key] = waits.get(key, 0) + 1
+    if waits:
+        lines.append("  the tool chain at the end: " + "; ".join(
+            f"{n} worlds: {what}" for what, n in sorted(waits.items(), key=lambda kv: -kv[1])))
+    locked = sorted(((r.get("timeline") or [{}])[-1].get("lock") or ["", 0])[1] for r in results)
+    if locked and locked[-1]:
+        lines.append(f"  building material locked: {sum(1 for m in locked if m)} worlds, median {locked[len(locked) // 2]} "
+                     f"minutes of a game, most {locked[-1]}")
     # the gold a minute by kind, for towns of settlers and for towns with citizens or more
     for label, pick in (("settlers at most", lambda t: t.get("settlers", 0) > 0 and t.get("citizens", 0) + t.get("merchants", 0) == 0),
                         ("citizens or more", lambda t: t.get("citizens", 0) + t.get("merchants", 0) > 0)):
@@ -157,6 +174,15 @@ def pairs(first: str, second: str) -> str:
                      (last.get("colony") or "")[:46], marks.get("colony"), marks.get("colony goods"), marks.get("ship lost")))
     lines = [f"{first} -> {second}: {len(rows)} worlds, {sum(1 for r in rows if abs(r[0]) <= 0.01)} identical, "
              f"sum of the differences {sum(r[0] for r in rows):+.1f}"]
+    if len(rows) > 1:
+        # The judge of a change: the same worlds under both rules. Mean difference per world and its standard
+        # error; a mean within two standard errors of zero is not told apart from chance.
+        diffs = [r[0] for r in rows]
+        mean = sum(diffs) / len(diffs)
+        error = (sum((d - mean) ** 2 for d in diffs) / (len(diffs) - 1)) ** 0.5 / len(diffs) ** 0.5
+        lines.append(f"  mean difference per world {mean:+.2f}, standard error {error:.2f} ({mean / error if error else 0:+.1f} "
+                     f"errors from zero); better on {sum(1 for d in diffs if d > 0.01)}, worse on "
+                     f"{sum(1 for d in diffs if d < -0.01)}")
     for r in sorted(rows):
         if abs(r[0]) > 0.01:
             lines.append(f"  {r[1]:5d} {r[2]:6.1f} -> {r[3]:6.1f} {r[4]:22s}| {r[5]:46s} colony {r[6]} goods {r[7]} "
@@ -193,6 +219,8 @@ def main() -> int:
         return 0
     name, sets = args.name[0], args.name[1:]
     for floor in (FLOORS if args.jitter else SETS):
+        if (HERE / "gates" / f"{name}-{floor}.json").exists():
+            continue   # stored already: a run of 48 is extended to 96 by its name, a set is repeated by deleting it
         cmd = [sys.executable, "-I", str(HERE / "gate.py"), "--agent", args.agent, "--hours", str(args.hours),
                "--workers", str(args.workers), "--out", str(HERE / "gates" / f"{name}-{floor}.json")]
         cmd += ["--set", f"min_money={floor}"] if args.jitter else ["--seeds", SETS[floor]]
