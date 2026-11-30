@@ -1492,6 +1492,35 @@ std::string MapViewer::control_command(const std::vector<std::string>& args,
         return fmt("tax of %s set to %lld (128 normal)%s\n", class_key(static_cast<std::uint32_t>(cls)).c_str(),
                    static_cast<long long>(set), clamped.c_str());
     }
+    if (cmd == "materials") {
+        // The city panel's switch: no building material for the houses, so that none rises and the tools,
+        // wood and bricks in store stay for what the player builds.
+        std::int64_t island = 0;
+        std::int64_t city = 0;
+        const bool lock = args.size() > 3 && args[3] == "lock";
+        if (!number(args, 1, island) || !number(args, 2, city) || args.size() < 4 || (!lock && args[3] != "free")) {
+            return "error: materials ISLAND CITY lock|free (lock: the houses take no material to rise)\n";
+        }
+        const bool in_range = island >= 0 && island <= 0xFFFF && city >= 0 && city <= 0xFF;
+        const sim::City* c = in_range ? m_state->world.city(static_cast<std::uint16_t>(island),
+                                                            static_cast<std::uint8_t>(city))
+                                      : nullptr;
+        if (c == nullptr || c->owner != m_local_player) {
+            return fmt("error: island %lld city %lld is not a city of yours (see: state)\n",
+                       static_cast<long long>(island), static_cast<long long>(city));
+        }
+        sim::CityOrder order;
+        order.player = m_local_player;
+        order.island = static_cast<std::uint16_t>(island);
+        order.city = static_cast<std::uint8_t>(city);
+        order.op = sim::CityOrder::Op::MaterialLock;
+        order.on = lock;
+        if (!control_execute(order).accepted) {
+            return "error: refused\n";
+        }
+        return lock ? "building material locked: no house rises until 'materials ISLAND CITY free'\n"
+                    : "building material free: the houses rise again\n";
+    }
     if (cmd == "production") {
         // Every own production building: is it working, how well, what waits in it.
         // `production [ISLAND] [idle]`: one island only, and only those that need attention.
@@ -1826,6 +1855,8 @@ std::string MapViewer::control_help() const {
            "                                (load until TONS are on board, unload up to TONS)\n"
            "  tax ISLAND CITY CLASS RATE    tax of a class (pioneers|settlers|citizens|merchants|aristocrats or 0-4),\n"
            "                                64..192 (outside: clamped), 128 normal; higher pays more, less satisfied\n"
+           "  materials ISLAND CITY lock|free  the city panel's switch: locked, the houses take no tools, wood or\n"
+           "                                bricks to rise (what is in store stays for your buildings)\n"
            "  off|on ISLAND X Y             switch the production building at X Y off (idle) or on\n"
            "  kontor-sites SHIP ISLAND [MAX]  where SHIP can found a Kontor (warehouse) on ISLAND, the nearest to\n"
            "                                the ship first (MAX up to 200, default 15)\n"
