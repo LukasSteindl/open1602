@@ -81,7 +81,7 @@ def ledger(name: str, top: int = 6) -> str:
     steps = ("bricks", "100 settlers", "tavern", "school", "citizens", "150 citizens", "church", "bathhouse",
              "merchants", "college", "theatre", "aristocrats", "colony", "colony goods", "ship lost", "bakery",
              "bread line", "world known", "tailor", "gold claimed", "gold mine", "jewellery", "ships off the gold",
-             "gold attacked", "gold lost", "material lock", "ore mine", "toolmaker", "ore dug out")
+             "gold attacked", "gold lost", "material lock", "ore mine", "toolmaker", "ore dug out", "felled for houses")
     for step in steps:
         at = sorted(int(t.split(":")[0]) * 60 + int(t.split(":")[1][:2]) for r in results
                     for t in [(r.get("marks") or {}).get(step)] if t)

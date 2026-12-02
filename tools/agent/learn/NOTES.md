@@ -1343,7 +1343,7 @@ Next, in this order (nothing of it begun):
 4. The mine's order read; then the chain again, started from a purse that carries it.
 5. As before: second stonemason, second school by need, theatre, second ship, the war.
 
-### 2026-12-02: the repeat holds; "no place for a house" is the sheep's meadow (sheep_yield, not kept)
+### 2026-12-02: the repeat holds; "no place for a house" is the sheep's meadow (sheep_yield, sheep_edge, house_fell: not kept)
 
 **The repeat that was owed.** `fh2-both` (the defaults, min_money=2010) against `g2-base`: 28.58 against 25.34,
 12 bankrupt against 26, better on 53 worlds, worse on 37 (+3.2 +- 3.5). Against `fp2-plant` (forest alone):
@@ -1376,10 +1376,46 @@ grain, 82 sugar, 82 tobacco, 82 wine, 14 spices, 14 cocoa. Cotton at home is not
 **Gold**, seen on the way: of 48 worlds of `fh2-both` with 150 citizens or merchants, the gold waits for
 merchants on 41; on the best world (13: 721 merchants, 73,000 gold) it says "no gold known" at the end.
 
+**Sheep farms at the edge** (`sheep_edge`, in the file, 0 = off): a farm's place is chosen by its meadow less
+N tiles for every house place the game lists within 4 tiles of it.
+
+| run | switches | mean | dead | difference against `fh1-both` | better / worse | "no place for a house" |
+|---|---|---|---|---|---|---|
+| `fh1-both` | the defaults | 29.61 | 11 | | | 120 game hours |
+| `se4-edge` | `sheep_edge=4` | 29.59 | 16 | -0.0 +- 3.2 | 31 / 35 | 130 |
+| `se8-edge` | `sheep_edge=8` | 27.63 | 15 | -1.9 +- 3.2 | 40 / 37 | 137 |
+
+Nothing gained, and the wait for house places does not even fall: the farms are placed early (the meadow zones
+are set aside from the first markets on), when the game lists few house places anywhere, so every place costs
+the same. Moving the meadow would have to happen later, with farms moved, and costs their wool meanwhile.
+
+**Forest felled for houses** (`house_fell`, in the file, 0 = off). Seed 34 at 4:30, an island of 50 x 52: the
+whole island is the town's (no free land left), 183 tiles of own forest lie scattered between the houses, the
+game lists 17 house places and the sheep filter leaves 2. With fewer than 4 places left, up to N 2x2 blocks of
+own forest beside a road within a market's reach are felled every five minutes (not in a working forester's
+reach, not on fields, meadow or land set aside).
+
+| run | switches | mean | dead | difference against `fh1-both` | better / worse | "no place for a house" |
+|---|---|---|---|---|---|---|
+| `hf4-fell` | `house_fell=4` | 25.30 | 18 | -4.3 +- 3.7 | 35 / 44 | 108 game hours (120) |
+
+It starts at a median 0:34, when the town has 8 houses and no places yet, and takes wood the town needs; the
+blocks it finds later are few (seed 34: 10 in four hours). Off.
+
+**Sheep farms work at 36 to 38 % in every run** (`g1-gate`, `fp1-plant`, `fh1-both`, `fh2-both`: the mean of
+every sample from 2:00 on), with forest planted or not: a grazer eats a tile's grass, which has to grow back
+(`logistics.cpp`, `Weidetier`). A farm gives about 0.4 t of cloth a minute for 60 tiles of meadow.
+
+**What three tries say.** The home island is full by 3:00 to 5:00 on the worlds that wait for house places; the
+meadow, the forest and the houses share it, and taking land from one of them for another loses as much as it
+gains. More houses need more land: a second town. The score counts the residents of all the player's cities,
+and the colony island stands already on 18 to 33 worlds of 96.
+
 Next, in this order:
 
-1. The sheep's meadow out of the houses' ground: sheep farms at the edge of a market's reach or beyond it, the
-   centre for houses; or cloth from the colony's cotton earlier, and the home's sheep farms given up as it comes.
+1. Houses in the colony: a market, a chapel and houses where the colony has room, and the town's cloth and
+   food shipped there (or made there). Its residents count like the home's.
+2. Cloth from the colony's cotton earlier, and the home's sheep farms given up as it comes.
 2. The tour for gold on worlds with merchants and a full purse (seed 13).
 3. Wood made at home; towns standing still with an empty purse; the mine's order read.
 4. Stonemason, school, theatre, second ship, the war.

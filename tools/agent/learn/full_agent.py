@@ -152,6 +152,15 @@ PARAMS: dict[str, tuple[float, float, float, bool]] = {
                                                # whatever the purse. 2: also for the first public building of a
                                                # kind. Needs a game with the control command `materials` (2026-11-30)
     "lock_max": (300, 7200, 1800, True),       # mat_lock: seconds the lock stays at a stretch; then ten minutes free
+    "house_fell": (0, 12, 0, True),            # fewer than 4 house places left: up to this many 2x2 blocks of own
+                                               # forest beside a road within a market's reach are felled, every five
+                                               # minutes (not in a working forester's reach, not on fields, meadow,
+                                               # land set aside or guarded); 0: none. At 4 (2026-12-02): 25.3
+                                               # against 29.6, starts at 0:34 and takes the town's wood: off
+    "sheep_edge": (0, 12, 0, True),            # a sheep farm's place: its meadow less this many tiles for every house
+                                               # place the game lists within its meadow (4 tiles); 0: meadow alone.
+                                               # At 4 and 8 (2026-12-02): 29.6 and 27.6 against 29.6, the wait for
+                                               # house places unchanged: off
     "sheep_yield": (0, 100, 0, True),          # a sheep or cattle farm working below this many percent keeps no
                                                # house places free; 0: every farm does. At 30 and 45 (2026-12-02):
                                                # 22.3 and 24.9 against 29.6, cloth collapses doubled: off
@@ -684,6 +693,8 @@ class Agent:
         self.lock_total = 0              # mat_lock: seconds locked in all (timeline)
         self.lock_why = ""
         self.house_kept = ""             # house places left after each filter (timeline)
+        self.fell_at = -999              # house_fell: when forest was last felled for houses
+        self.fell_n = 0                  # house_fell: blocks felled in all (timeline)
         self.tools_asked = False         # mat_lock: a key building waits for tools (the Kontor's order stands full)
         self.ore_market = False          # own_tools: a marketplace was built towards ore out of the roads' reach
         self.lock_held = False           # mat_lock: the lock holds wood and tools for the stonemason
@@ -2735,13 +2746,62 @@ class Agent:
                 k_ for k_, v in zip(("gold", "tools", "wood", "bricks"), COST[step]) if self.budget[k_] < v)
                 or "nothing, but something else is being saved for")
 
+    def fell_for_houses(self, c: dict, farms: list) -> None:
+        """house_fell: 2x2 blocks of own forest beside a road within a market's reach, felled for houses."""
+        have, island = c["have"], self.island
+        rows = self.fresh_rows()
+        keep = set()
+        for fx, fy, util in have.get("forester", []):   # a working forester keeps its trees
+            if util >= 10:
+                keep |= {(fx + dx, fy + dy) for dx in range(-3, 5) for dy in range(-3, 5)}
+        for name in FIELD_FARMS:
+            for qx, qy, _ in have.get(name, []):
+                keep |= {(qx + dx, qy + dy) for dx in range(-2, 4) for dy in range(-2, 4)}
+        for fx, fy in farms:
+            keep |= {(fx + dx, fy + dy) for dx in range(-3, 5) for dy in range(-3, 5)}
+        for zs in self.plan_sites.values():
+            for zx, zy in zs:
+                keep |= {(zx + dx, zy + dy) for dx in range(-3, 5) for dy in range(-3, 5)}
+        blocks = []
+        for y in range(len(rows)):
+            for x in range(len(rows[y])):
+                cells = [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)]
+                if any(tile(rows, a, b) not in ":T" or (a, b) in keep for a, b in cells):
+                    continue
+                trees = sum(1 for a, b in cells if tile(rows, a, b) == "T")
+                if not trees or not any(apart((x, y), m) <= 13 for m in self.market_pos) or self.in_guard(x, y):
+                    continue
+                if not any(tile(rows, x + dx, y + dy) in ROADS for dx in (-1, 2) for dy in (0, 1)) and \
+                        not any(tile(rows, x + dx, y + dy) in ROADS for dx in (0, 1) for dy in (-1, 2)):
+                    continue   # the house needs a road at its side
+                blocks.append((trees, x, y))
+        taken: set = set()
+        n = 0
+        for trees, x, y in sorted(blocks):   # the blocks with the fewest trees first: least wood lost
+            cells = {(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)}
+            if n >= self.p["house_fell"] or cells & taken:
+                continue
+            taken |= cells
+            n += 1
+            self.orders.extend(f"demolish {island} {a} {b}" for a, b in sorted(cells) if tile(rows, a, b) == "T")
+        if n:
+            self.fell_at = c["now"]
+            self.fell_n += n
+            self.marks.setdefault("felled for houses", f"{c['now'] // 3600}:{c['now'] // 60 % 60:02d}")
+
+    def houses_lost(self, c: dict, spot) -> int:
+        """sheep_edge: the house places the game lists within a sheep farm's meadow at `spot`."""
+        return sum(1 for h in c["house_sites"] if apart(h, spot) <= 4)
+
     def plan_sheep(self, c: dict) -> None:
         """sheep_zone: keep the meadow of the next two sheep farms free (called by plan_land)."""
         farms = [(f[0], f[1]) for k in ("sheep_farm", "cattle_farm") for f in c["have"].get(k, [])]
         zone = self.plan_sites.setdefault("cloth", [])
         zone[:] = [z for z in zone if all(apart(z, f) > 1 for f in farms) and self.plan_tried.get(z, 0) < 2]
         fields = [z for good, zs in self.plan_sites.items() if good != "cloth" for z in zs]
-        found = sorted(((x, y, self.window(x, y, ".:tT")) for x, y, _ in c["s_sites"]), key=lambda t: -t[2])
+        edge = self.p["sheep_edge"]
+        found = sorted(((x, y, self.window(x, y, ".:tT")) for x, y, _ in c["s_sites"]),
+                       key=lambda t: -(t[2] - edge * self.houses_lost(c, t)))
         for x, y, room in found:
             spot = (x, y)
             if len(zone) < 2 and len(zone) + len(farms) < 8 and room >= 34 \
@@ -2932,7 +2992,9 @@ class Agent:
                 house_sites = [h for h in house_sites if apart(h, self.core) <= p["core"]]
         c["free_house_sites"] = len(house_sites)
         kept_n.append(("core", len(house_sites)))
-        self.house_kept = " ".join(f"{k} {n}" for k, n in kept_n)
+        self.house_kept = " ".join(f"{k} {n}" for k, n in kept_n) + (f", felled {self.fell_n}" if self.fell_n else "")
+        if p["house_fell"] and len(house_sites) < 4 and c["houses_n"] >= 8 and now - self.fell_at >= 300:
+            self.fell_for_houses(c, farms)
         if p["meadow_clear"]:
             for fx, fy in farms:
                 if now - self.cleared_at.get((fx, fy), -9999) >= 300:
@@ -3025,6 +3087,8 @@ class Agent:
         if self.guard_of:
             s_all = [t for t in s_all if not self.in_guard(t[0], t[1])]
         meadow = [t for t in s_all if near_market(t, 15)]
+        if p["sheep_edge"]:   # the meadow that costs the houses least first
+            meadow.sort(key=lambda t: -(t[2] - p["sheep_edge"] * self.houses_lost(c, t)))
         far_meadow = [t for t in s_all if not near_market(t, 15)]
         self.dbg2 = f"sheep {len(sheep)}/{sheep_target} ssites {len(c['s_sites'])} meadow {len(meadow)} far {len(far_meadow)} cloth_short {bool(cloth_short)}"
         meadow_market = houses_n >= p["sheep_at"] and len(sheep) < sheep_target and not meadow and far_meadow
