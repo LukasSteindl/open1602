@@ -152,6 +152,13 @@ PARAMS: dict[str, tuple[float, float, float, bool]] = {
                                                # whatever the purse. 2: also for the first public building of a
                                                # kind. Needs a game with the control command `materials` (2026-11-30)
     "lock_max": (300, 7200, 1800, True),       # mat_lock: seconds the lock stays at a stretch; then ten minutes free
+    "col_bricks": (0, 1, 0, True),             # 1: the colony is founded with bricks in the home's Kontor (18 t), a
+                                               # stonemason at home or not (34 of 96 homes have no place for a
+                                               # quarry); 0: only with a stonemason at home. 2026-12-02: 27.3
+                                               # against 29.6, colonies on 28 worlds (22): off
+    "col_full": (0, 1, 0, True),               # 1: the colony also grows a luxury good the home grows but has no field
+                                               # land left for (ten minutes "no place with enough field land").
+                                               # 2026-12-02: 28.2 against 29.6, 74 of 96 worlds unchanged: off
     "house_fell": (0, 12, 0, True),            # fewer than 4 house places left: up to this many 2x2 blocks of own
                                                # forest beside a road within a market's reach are felled, every five
                                                # minutes (not in a working forester's reach, not on fields, meadow,
@@ -694,6 +701,7 @@ class Agent:
         self.lock_why = ""
         self.house_kept = ""             # house places left after each filter (timeline)
         self.fell_at = -999              # house_fell: when forest was last felled for houses
+        self.no_land: dict = {}          # col_full: good -> since when its chain at home finds no field land
         self.fell_n = 0                  # house_fell: blocks felled in all (timeline)
         self.tools_asked = False         # mat_lock: a key building waits for tools (the Kontor's order stands full)
         self.ore_market = False          # own_tools: a marketplace was built towards ore out of the roads' reach
@@ -1750,10 +1758,17 @@ class Agent:
         up = sum(people.get(k, 0) for k in ("settlers", "citizens", "merchants", "aristocrats"))
         top = sum(people.get(k, 0) for k in ("citizens", "merchants", "aristocrats"))
         work = bool(self.p["col_work"])
+        now = c["now"]
+        for good in ("alcohol", "tobacco_goods", "spices", "cocoa"):
+            if "no place with enough field land" in self.chain_wait.get(good, ""):
+                self.no_land.setdefault(good, now)
+            else:
+                self.no_land.pop(good, None)
+        full = {g_ for g_, t0 in self.no_land.items() if self.p["col_full"] and now - t0 >= 600}
         return [good for good, least in (("alcohol", up >= 120), ("tobacco_goods", work and up >= 120),
                                          ("spices", up >= 120), ("cocoa", top > 150), ("cloth", work and top >= 200))
-                if least and COLONY[good][2] not in self.home_crops
-                and not any(o[3] in self.home_crops for o in CHAINS.get(good, []))]
+                if least and (good in full or (COLONY[good][2] not in self.home_crops
+                                               and not any(o[3] in self.home_crops for o in CHAINS.get(good, []))))]
 
     def col_islands(self, wanted: list[str]) -> tuple[list, list]:
         """colony: (the islands that grow what is wanted, the best first, as (worth, island, x, y, crops) with the
@@ -1800,7 +1815,7 @@ class Agent:
             return False
         if now - self.col_at < 300:
             return False
-        if not c["have"].get("stonemason"):
+        if not c["have"].get("stonemason") and not (p["col_bricks"] and stock.get("bricks", 0) >= 18):
             self.col_wait = "no stonemason (a plantation takes 8 t of bricks)"
             return False
         islands, unknown = self.col_islands(wanted)

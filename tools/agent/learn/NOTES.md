@@ -1343,7 +1343,7 @@ Next, in this order (nothing of it begun):
 4. The mine's order read; then the chain again, started from a purse that carries it.
 5. As before: second stonemason, second school by need, theatre, second ship, the war.
 
-### 2026-12-02: the repeat holds; "no place for a house" is the sheep's meadow (sheep_yield, sheep_edge, house_fell: not kept)
+### 2026-12-02: the repeat holds; "no place for a house" is the sheep's meadow (sheep_yield, sheep_edge, house_fell, col_full, col_bricks: not kept)
 
 **The repeat that was owed.** `fh2-both` (the defaults, min_money=2010) against `g2-base`: 28.58 against 25.34,
 12 bankrupt against 26, better on 53 worlds, worse on 37 (+3.2 +- 3.5). Against `fp2-plant` (forest alone):
@@ -1411,11 +1411,35 @@ meadow, the forest and the houses share it, and taking land from one of them for
 gains. More houses need more land: a second town. The score counts the residents of all the player's cities,
 and the colony island stands already on 18 to 33 worlds of 96.
 
+**Not land: the goods.** Before building houses in the colony, the samples of `se4-edge` (the defaults with the
+places counter) where fewer than 4 house places were left, from 1:30 on: 957. In 760 of them the next class is
+not content; the goods below 95 % there: alcohol 702, tobacco goods 434, spices 303, cocoa 244, cloth 124. The
+houses do not rise, so a full island holds 6 people a house where it could hold 15 or 25. Houses in a colony
+would be pioneers and settlers (0.01 and 0.03 a head); the goods are the larger lever. The home makes 19 % of its
+alcohol; its alcohol chain says "no plantation: no place with enough field land" on 36 to 41 of 96 worlds from
+3:00 on, and runs on 19 to 31.
+
+**The colony does not pay within eight hours.**
+
+| run | switches | mean | dead | difference against `fh1-both` | better / worse | colonies | what it showed |
+|---|---|---|---|---|---|---|---|
+| `fh1-both` | the defaults | 29.61 | 11 | | | 22 | |
+| `cf1-full` | `col_full=1` | 28.22 | 11 | -1.4 +- 2.4 | 11 / 11 | 21 | 74 worlds identical: few colonies start; the colony's gates stop them first |
+| `cb1-bricks` | `col_bricks=1` | 27.31 | 16 | -2.2 +- 2.4 | 10 / 13 | 28 | spices made at home 86 % (58) |
+| `cb2-both` | both | 25.79 | 16 | -3.7 +- 3.5 | 23 / 22 | 28 | merchants on 9 worlds (10) |
+
+- `col_full` (off): the colony also grows a luxury good the home grows but has no field land for (ten minutes
+  "no place with enough field land").
+- `col_bricks` (off): the colony is founded with 18 t of bricks in the home's Kontor, a stonemason at home or not.
+  34 of 96 towns of `fh1-both` have no stonemason at the end, and most never had one: their island has no place
+  for a quarry ("no place found for quarry and stonemason", tries 0), and their bricks are bought.
+
 Next, in this order:
 
-1. Houses in the colony: a market, a chapel and houses where the colony has room, and the town's cloth and
-   food shipped there (or made there). Its residents count like the home's.
-2. Cloth from the colony's cotton earlier, and the home's sheep farms given up as it comes.
+1. The towns without a quarry (34 of 96): they buy every brick, at 22 where a computer player's Kontor sells
+   them. Whether choose_home should count rock for a quarry more, or a quarry on a second island.
+2. Alcohol at home: the plantations' field land set aside earlier (land_plan), before houses take it.
+3. Gold for the best worlds (seed 13: 721 merchants, "no gold known").
 2. The tour for gold on worlds with merchants and a full purse (seed 13).
 3. Wood made at home; towns standing still with an empty purse; the mine's order read.
 4. Stonemason, school, theatre, second ship, the war.
