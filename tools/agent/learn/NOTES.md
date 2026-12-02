@@ -1343,7 +1343,7 @@ Next, in this order (nothing of it begun):
 4. The mine's order read; then the chain again, started from a purse that carries it.
 5. As before: second stonemason, second school by need, theatre, second ship, the war.
 
-### 2026-12-02: the repeat holds; "no place for a house" is the sheep's meadow (sheep_yield, sheep_edge, house_fell, col_full, col_bricks: not kept)
+### 2026-12-02: the repeat holds; "no place for a house" is the sheep's meadow (kept: rock_pen; not kept: sheep_yield, sheep_edge, house_fell, col_full, col_bricks)
 
 **The repeat that was owed.** `fh2-both` (the defaults, min_money=2010) against `g2-base`: 28.58 against 25.34,
 12 bankrupt against 26, better on 53 worlds, worse on 37 (+3.2 +- 3.5). Against `fp2-plant` (forest alone):
@@ -1434,12 +1434,25 @@ alcohol; its alcohol chain says "no plantation: no place with enough field land"
   34 of 96 towns of `fh1-both` have no stonemason at the end, and most never had one: their island has no place
   for a quarry ("no place found for quarry and stonemason", tries 0), and their bricks are bought.
 
+**A home with rock (kept: `rock_pen=900`).** The towns without a quarry (seeds 11 and 1049 looked at) have no
+rock at all on their island; the game lists no quarry place. choose_home took them although an island without
+rock lost 300 points: the alcohol bonus of `home_crops` (up to 300) outweighed it. Seed 11: an island with 9
+rock tiles, spices and cotton (592) lost to one without rock, with wine and tobacco (603).
+
+| run | switches | mean | dead | difference | better / worse | what it showed |
+|---|---|---|---|---|---|---|
+| `rp1-rock` | `rock_pen=900` | 32.43 | 14 | +2.9 +- 1.3 against `fh1-both` | 18 / 10 | 68 worlds identical (the same home); towns without a stonemason at the end 22 (34); church on 40 worlds (34); citizens 16,368 (12,767) |
+| `rp2-rock` | the same, min_money=2010 | 33.12 | 16 | +4.6 +- 3.0 against `fh2-both` | 15 / 13 | merchants 3,968 (2,773) |
+| `rp3-rock` | `rock_pen=1500` | 32.43 | 14 | | | the same 96 games as 900 |
+
+Kept as the default: better on 33 worlds, worse on 23 over the two runs, bankrupt 30 of 192 against 23. The
+22 towns left without a stonemason are on worlds where no island near the start has rock.
+
 Next, in this order:
 
-1. The towns without a quarry (34 of 96): they buy every brick, at 22 where a computer player's Kontor sells
-   them. Whether choose_home should count rock for a quarry more, or a quarry on a second island.
-2. Alcohol at home: the plantations' field land set aside earlier (land_plan), before houses take it.
-3. Gold for the best worlds (seed 13: 721 merchants, "no gold known").
+1. Alcohol at home: the plantations' field land set aside earlier (land_plan), before houses take it.
+2. Gold for the best worlds (seed 13: 721 merchants, "no gold known").
+3. The towns still without a quarry (22 of 96): bricks bought, or a quarry on a second island.
 2. The tour for gold on worlds with merchants and a full purse (seed 13).
 3. Wood made at home; towns standing still with an empty purse; the mine's order read.
 4. Stonemason, school, theatre, second ship, the war.

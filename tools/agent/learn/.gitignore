@@ -13,6 +13,7 @@ gates/*.json
 !gates/e1-tailor-*.json
 !gates/g1-gate-*.json
 !gates/fh1-both-*.json
+!gates/rp1-rock-*.json
 # Earlier versions of full_agent.py kept to replay them, and logs of single games
 snap/
 run/*.txt

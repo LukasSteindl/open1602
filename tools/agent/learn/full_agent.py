@@ -152,6 +152,12 @@ PARAMS: dict[str, tuple[float, float, float, bool]] = {
                                                # whatever the purse. 2: also for the first public building of a
                                                # kind. Needs a game with the control command `materials` (2026-11-30)
     "lock_max": (300, 7200, 1800, True),       # mat_lock: seconds the lock stays at a stretch; then ten minutes free
+    "rock_pen": (0, 2000, 900, True),          # choose_home: a home island with fewer than 4 rock tiles (no quarry:
+                                               # every brick bought) loses this many points. 900 since 2026-12-02
+                                               # (300 before, outweighed by the alcohol bonus of home_crops):
+                                               # rp1-rock 32.4 against 29.6, rp2-rock 33.1 against 28.6; better on
+                                               # 33 worlds, worse on 23, bankrupt 30 of 192 against 23; 1500 plays
+                                               # the same games
     "col_bricks": (0, 1, 0, True),             # 1: the colony is founded with bricks in the home's Kontor (18 t), a
                                                # stonemason at home or not (34 of 96 homes have no place for a
                                                # quarry); 0: only with a stonemason at home. 2026-12-02: 27.3
@@ -898,7 +904,7 @@ class Agent:
             centre, q = self.best_center(rows, w, h, sheep, forest)
             flat = "".join(rows)
             n_sheep = sum(1 for x in sheep if x[2] >= self.p["min_meadow"])
-            score = q + (60 if flat.count("^") >= 4 else -300) + (30 if flat.count("O") >= 4 else 0) - 0.7 * d
+            score = q + (60 if flat.count("^") >= 4 else -self.p["rock_pen"]) + (30 if flat.count("O") >= 4 else 0) - 0.7 * d
             if centre and not any(x[2] >= self.p["min_meadow"] and apart(x, centre) <= 14 for x in sheep):
                 score -= 400
             crops = {}
