@@ -1248,7 +1248,7 @@ Next, in this order:
 3. A second school and tavern by the houses that lack them, not by the luxury goods in store.
 4. Then: the theatre on every merchant world, a second ship, the war.
 
-### 2026-11-30: 96 worlds, the material lock, the tool chain anew, wood (kept for now: forest_plant, house_keep)
+### 2026-11-30: 96 worlds, the material lock, the tool chain anew, wood (kept: forest_plant, house_keep)
 
 **Measuring.** `triple.py` has six sets of sixteen worlds now (d, e, f added; a run of 96 takes nine minutes
 with 16 games at a time) and skips a set that is stored, so a run of 48 is extended by its name. `--pairs`
@@ -1342,3 +1342,44 @@ Next, in this order (nothing of it begun):
    buildings built for too few people).
 4. The mine's order read; then the chain again, started from a purse that carries it.
 5. As before: second stonemason, second school by need, theatre, second ship, the war.
+
+### 2026-12-02: the repeat holds; "no place for a house" is the sheep's meadow (sheep_yield, not kept)
+
+**The repeat that was owed.** `fh2-both` (the defaults, min_money=2010) against `g2-base`: 28.58 against 25.34,
+12 bankrupt against 26, better on 53 worlds, worse on 37 (+3.2 +- 3.5). Against `fp2-plant` (forest alone):
+better on 40, worse on 36. forest_plant and house_keep stay on; no longer "provisional".
+
+**"No place for a house"** is the largest wait in the step to merchants (92 game hours in `fh2-both`), and
+forest_plant made it larger (65 to 120 hours over `g1-gate` and `fh1-both`). On three worlds that waited long
+(34, 1049, 2718) the game listed 15 to 46 house places at the times the agent said there was none. The agent's
+own filters take them; counted on sixteen such worlds (the timeline has a field `places` now: the places left
+after each filter): the sheep filter took 2,751, cloth zones 328, the bread line 285, fields 260. A sheep farm
+grazes 3 tiles round its 2x2 house, so "no house within 4 tiles" keeps exactly its meadow, about 60 tiles. The
+towns have 3 farms (up to 5) working at 15 to 65 %; seed 1049 at 2:30, an island of 40 x 40: four farms at 18 to
+95 % and eight markets, all 15 places the game lists on their meadow.
+
+| run | switches | mean | dead | difference against `fh1-both` | better / worse | what it showed |
+|---|---|---|---|---|---|---|
+| `sy30-yield` | `sheep_yield=30` | 22.26 | 17 | -7.3 +- 3.8 | 36 / 48 | cloth collapses 36 (21), cloth made at home 54 % (65), merchants 1,373 (2,797) |
+| `sy45-yield` | `sheep_yield=45` | 24.91 | 14 | -4.7 +- 4.4 | 40 / 49 | cloth collapses 49 |
+
+`sheep_yield` (in the file, 0 = off): a farm working below that share keeps no house places free. Houses on a
+weak farm's meadow cost its wool, and the town's cloth goes with it. The meadow is worth more than the houses.
+
+What that leaves: land for cloth. A cotton plantation grazes 2 tiles (about 32 field tiles) and gives 3.5 t of
+wool a minute; a sheep farm needs about 60 tiles for 2.0 (game data). The plantation and the weaving mill come
+with 200 citizens, after the step where the places are lacking (150 citizens), and only where the home grows
+cotton: the homes the agent chooses on the 96 worlds grow it on 14 (9 fully, 5 at half speed); every home grows
+grain, 82 sugar, 82 tobacco, 82 wine, 14 spices, 14 cocoa. Cotton at home is not the way; cotton from the colony
+(it makes cloth there already, `col_work`, from 200 citizens) or meadow out of the town's centre is.
+
+**Gold**, seen on the way: of 48 worlds of `fh2-both` with 150 citizens or merchants, the gold waits for
+merchants on 41; on the best world (13: 721 merchants, 73,000 gold) it says "no gold known" at the end.
+
+Next, in this order:
+
+1. The sheep's meadow out of the houses' ground: sheep farms at the edge of a market's reach or beyond it, the
+   centre for houses; or cloth from the colony's cotton earlier, and the home's sheep farms given up as it comes.
+2. The tour for gold on worlds with merchants and a full purse (seed 13).
+3. Wood made at home; towns standing still with an empty purse; the mine's order read.
+4. Stonemason, school, theatre, second ship, the war.

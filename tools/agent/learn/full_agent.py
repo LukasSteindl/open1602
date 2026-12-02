@@ -152,12 +152,14 @@ PARAMS: dict[str, tuple[float, float, float, bool]] = {
                                                # whatever the purse. 2: also for the first public building of a
                                                # kind. Needs a game with the control command `materials` (2026-11-30)
     "lock_max": (300, 7200, 1800, True),       # mat_lock: seconds the lock stays at a stretch; then ten minutes free
+    "sheep_yield": (0, 100, 0, True),          # a sheep or cattle farm working below this many percent keeps no
+                                               # house places free; 0: every farm does. At 30 and 45 (2026-12-02):
+                                               # 22.3 and 24.9 against 29.6, cloth collapses doubled: off
     "house_keep": (0, 1, 1, True),             # 1: while a building is saved for, houses (3 t of wood, no tools) are
                                                # still built with the wood beyond what the buildings saved for cost
-                                               # (on since 2026-11-30 with forest_plant, for now: fh1-both 29.6
-                                               # against 26.0, better on 60 worlds, worse on 29, bankrupt 11 of 96
-                                               # against 24, run once; alone +3.8 and +1.1 in two runs, 44/31 and
-                                               # 41/33 worlds: the repeat of the two together is owed)
+                                               # (on since 2026-11-30 with forest_plant: fh1-both 29.6 against
+                                               # 26.0, bankrupt 11 of 96 against 24; repeated 2026-12-02, fh2-both
+                                               # 28.6 against 25.3, bankrupt 12 against 26)
     "tools_money": (2500, 20000, 4500, True),  # own_tools: the purse the mine is started with
     "barter_fix": (0, 2, 0, True),             # 1: a barter trip only for a good the town holds less than 8 t of, and
                                                # paid only from cloth beyond 15 minutes of the town's own need (the
@@ -681,6 +683,7 @@ class Agent:
         self.lock_seen = 0
         self.lock_total = 0              # mat_lock: seconds locked in all (timeline)
         self.lock_why = ""
+        self.house_kept = ""             # house places left after each filter (timeline)
         self.tools_asked = False         # mat_lock: a key building waits for tools (the Kontor's order stands full)
         self.ore_market = False          # own_tools: a marketplace was built towards ore out of the roads' reach
         self.lock_held = False           # mat_lock: the lock holds wood and tools for the stonemason
@@ -2895,12 +2898,18 @@ class Agent:
                     if w not in used and int(pc) < 100 and w not in self.lux and len(self.lux) < 2:
                         self.lux.append(w)
         farms = [(f[0], f[1]) for k in ("sheep_farm", "cattle_farm") for f in have.get(k, [])]
-        house_sites = [h for h in c["house_sites"] if all(apart(h, f) > 4 for f in farms)] if p["sheep_v2"] \
+        # the farms that keep house places free (sheep_yield: not those whose meadow is mostly gone)
+        keeps = [(f[0], f[1]) for k in ("sheep_farm", "cattle_farm") for f in have.get(k, [])
+                 if f[2] >= p["sheep_yield"] or now - self.built_at.get((f[0], f[1]), now) < 900]
+        kept_n = [("game", len(c["house_sites"]))]
+        house_sites = [h for h in c["house_sites"] if all(apart(h, f) > 4 for f in keeps)] if p["sheep_v2"] \
             else list(c["house_sites"])
+        kept_n.append(("sheep", len(house_sites)))
         if p["forest_keep"]:
             house_sites = [h for h in house_sites if all(apart(h, f) > 4 for f in have.get("forester", []))]
         if p["sheep_keep"]:   # the meadow in a sheep farm's reach (radius 3) stays meadow
-            house_sites = [h for h in house_sites if all(apart(h, f) > p["sheep_keep"] for f in farms)]
+            house_sites = [h for h in house_sites if all(apart(h, f) > p["sheep_keep"] for f in keeps)]
+        kept_n.append(("forest/sheep_keep", len(house_sites)))
         self.plan_land(c)
         self.set_guard(c)
         if p["field_keep"]:
@@ -2908,17 +2917,22 @@ class Agent:
                 [pos for pos, t0 in self.plant_pending.items() if now - t0 < 300] + \
                 [z for good_, zs in self.plan_sites.items() if good_ != "cloth" for z in zs]
             house_sites = [h for h in house_sites if all(apart(h, z) > 4 for z in self.plan_sites.get("cloth", []))]
+            kept_n.append(("cloth zones", len(house_sites)))
             if p["bread_plan"]:   # a grain farm's reach is one tile: houses two tiles off it
                 near_ = [(q[0], q[1]) for q in have.get("grain_farm", [])] + list(self.plan_sites.get("bread", []))
                 kept = [q for q in kept if q not in near_]
                 house_sites = [h for h in house_sites if all(apart(h, q) > 2 for q in near_)]
+                kept_n.append(("bread", len(house_sites)))
             house_sites = [h for h in house_sites if all(apart(h, q) > 3 for q in kept)]
+            kept_n.append(("fields", len(house_sites)))
         if p["core"]:
             if self.core is None and have.get("marketplace"):
                 self.core = min(((m_[0], m_[1]) for m_ in have["marketplace"]), key=lambda m_: apart(m_, self.kontor))
             if self.core is not None:
                 house_sites = [h for h in house_sites if apart(h, self.core) <= p["core"]]
         c["free_house_sites"] = len(house_sites)
+        kept_n.append(("core", len(house_sites)))
+        self.house_kept = " ".join(f"{k} {n}" for k, n in kept_n)
         if p["meadow_clear"]:
             for fx, fy in farms:
                 if now - self.cleared_at.get((fx, fy), -9999) >= 300:
@@ -3564,7 +3578,7 @@ class Agent:
         self.timeline.append({"time": f"{self.now // 3600}:{self.now // 60 % 60:02d}", **self.classes(), **{
             k: fig[k] for k in ("money", "balance")}, "why": self.why, "flow": self.flow, "stands": self.stands, "buying": self.buying, "chain": self.chain_wait,
             "colony": self.col_wait, "bread": self.bread_wait, "jewel": self.gold_wait,
-            "tools": self.tools_wait, "lock": [self.lock_why, self.lock_total // 60],
+            "tools": self.tools_wait, "lock": [self.lock_why, self.lock_total // 60], "places": self.house_kept,
             # gold a minute as the game counts it: taxes, running costs, sales, purchases
             "gold": [int(x) for x in gold_.groups()] if gold_ else []})
 
